@@ -21,7 +21,8 @@
       "source": "/apply",
       "destination": "/apply.html"
     },
-    { "source": "/apply-login", "destination": "/apply-login.html" }
+    { "source": "/apply-login", "destination": "/apply-login.html" },
+    { "source": "/report", "destination": "/report.html" }
   ],
   "installCommand": "npm install --omit=dev"
 }

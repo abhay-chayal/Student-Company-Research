@@ -729,6 +729,29 @@ const EMAIL = 'student@gmail.com';
     const r = await adminCall('apply_unpublish', { date: days[0].date });
     assert.strictEqual(r.status, 409, JSON.stringify(r.json));
   });
+  await t('my report: a student sees only their own companies, with the recorded times, and nothing private', async () => {
+    assert.strictEqual((await acall('report', { roll: ME.roll, email: 'wrong@student.com' })).status, 401, 'login needed');
+    assert.strictEqual((await acall('report', { roll: '23EAREC001', email: 'apply30@student.com' })).status, 403, 'CS, IT and AI & DS only');
+    const id4 = batchCompanies[3].company_id;
+    await acall('click', { ...ME, company_id: id4, link: 'domain' });
+    await acall('click', { ...ME, company_id: id4, link: 'domain' });
+    const r = await acall('report', ME);
+    assert.strictEqual(r.status, 200, r.text);
+    const s = r.json.summary;
+    assert.deepStrictEqual([s.applied, s.could_not, s.not_interested, s.opened_only, s.total], [2, 0, 1, 1, 4], JSON.stringify(s));
+    assert.strictEqual(r.json.roll, ME.roll);
+    const id2 = batchCompanies[1].company_id;
+    const changed = r.json.rows.find((x) => x.company_id === id2);
+    assert.strictEqual(changed.response, 'applied');
+    assert(changed.first_answered && changed.last_answered && changed.first_answered <= changed.last_answered, 'first and last answer times are both kept');
+    assert(changed.first_opened && changed.first_opened <= changed.first_answered, 'opened before answered');
+    const opened = r.json.rows.find((x) => x.company_id === id4);
+    assert.deepStrictEqual([opened.response, opened.opens, opened.first_answered], ['', 2, ''], 'opened twice, not answered, no answer time made up');
+    assert(r.json.rows.every((x) => x.name), 'every row has the company name');
+    assert(!/@|roll_key|student_name|package_lpa|revenue/i.test(JSON.stringify(r.json.rows)), 'nothing private in the rows');
+    const other = await acall('report', { roll: '23EARCS003', email: 'apply3@student.com' });
+    assert(!other.json.rows.some((x) => [id2, id4].includes(x.company_id) && x.response === 'applied' && x.opens === 2), 'another student does not see these answers');
+  });
   await t('company change is off by default: only the links and details can be edited', async () => {
     delete process.env.ALLOW_COMPANY_CHANGE;
     try {

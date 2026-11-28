@@ -11,6 +11,11 @@
   .lead { color:var(--muted); margin:0 0 14px; }
   .me { display:flex; gap:12px; align-items:center; flex-wrap:wrap; justify-content:space-between; }
   .me b { color:var(--navy); }
+  .meacts { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  a.repbtn { display:inline-flex; align-items:center; gap:8px; height:38px; padding:0 18px; border-radius:99px; background:var(--navy); color:#fffaf0; text-decoration:none; font:700 .88rem "Segoe UI",system-ui,sans-serif; box-shadow:0 2px 8px rgba(30,58,95,.22); transition:background .15s, transform .08s, box-shadow .15s; }
+  a.repbtn:hover { background:var(--navy2); box-shadow:0 4px 12px rgba(30,58,95,.28); }
+  a.repbtn:active { transform:scale(.97); }
+  a.repbtn:focus-visible { outline:2px solid var(--navy2); outline-offset:2px; }
   button.go { width:auto; height:42px; padding:0 22px; }
   button.plain { height:34px; padding:0 14px; font:600 .85rem "Segoe UI",system-ui,sans-serif; color:var(--navy); background:var(--paper); border:1px solid var(--line2); border-radius:7px; cursor:pointer; }
   .day { margin:22px 0 10px; }
@@ -103,7 +108,7 @@
 </header>
 
 <main class="wrap">
-  <div id="meBox" class="card me"><div>Logged in as <b id="meName"></b></div><button class="plain" id="logout" type="button">Log out</button></div>
+  <div id="meBox" class="card me"><div>Logged in as <b id="meName"></b></div><div class="meacts"><a class="repbtn" href="/report">My report</a><button class="plain" id="logout" type="button">Log out</button></div></div>
 
   <p class="note"><b>Before you apply:</b> attach your updated resume and fill in every detail of the application correctly.</p>
 

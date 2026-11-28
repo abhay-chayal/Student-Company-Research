@@ -42,7 +42,7 @@
       .then(function (res) {
         if (res.status !== 200) { $('#msg').textContent = res.data.error || 'Could not log in.'; return; }
         save('applyRoll', roll); save('applyEmail', email);
-        window.location.replace('/apply');
+        window.location.replace(/[?&]next=report\b/.test(window.location.search) ? '/report' : '/apply');
       }).catch(function () { $('#msg').textContent = 'Could not reach the server. Check your internet and try again.'; });
   }
   $('#login').onclick = function () { $('#msg').textContent = ''; check($('#roll').value, $('#email').value); };

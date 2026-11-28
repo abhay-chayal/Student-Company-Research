@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My apply report</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  main.wrap { padding-bottom:70px; max-width:1040px; }
+  .hero .wrap { max-width:1040px; }
+  .me { display:flex; gap:12px; align-items:center; flex-wrap:wrap; justify-content:space-between; }
+  .me b { color:var(--navy); }
+  .me .who small { display:block; color:var(--muted); font-size:.84rem; margin-top:2px; }
+  .acts { display:flex; gap:8px; flex-wrap:wrap; }
+  button.plain, a.plain { display:inline-flex; align-items:center; height:36px; padding:0 14px; font:600 .85rem "Segoe UI",system-ui,sans-serif; color:var(--navy); background:var(--paper); border:1px solid var(--line2); border-radius:8px; cursor:pointer; text-decoration:none; }
+  button.plain:hover, a.plain:hover { background:var(--tint); }
+  .stats { display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; margin:4px 0 12px; }
+  .stat { background:var(--paper); border:1px solid var(--line); border-radius:12px; padding:14px 16px; text-align:left; font:inherit; color:inherit; cursor:pointer; }
+  .stat:hover { background:#fbf7ea; }
+  .stat.on { outline:2px solid var(--navy); outline-offset:-1px; }
+  .stat b { display:block; font:700 1.9rem Georgia,serif; line-height:1.1; }
+  .stat span { font-size:.86rem; color:var(--muted); font-weight:600; }
+  .stat.applied b { color:#1f8a70; } .stat.could_not b { color:#a06a14; } .stat.not_interested b { color:#6b6b66; } .stat.opened b { color:var(--navy2); }
+  .facts { font-size:.88rem; color:var(--muted); margin:0 0 18px; line-height:1.6; }
+  .facts b { color:var(--ink); font-weight:600; }
+  .tb { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
+  .tb input[type=search] { flex:1 1 240px; height:42px; padding:0 14px; border:1px solid var(--line2); border-radius:10px; font:inherit; background:#fff; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; }
+  .chips button { height:34px; padding:0 12px; border-radius:99px; border:1px solid var(--line2); background:var(--paper); font:600 .82rem "Segoe UI",system-ui,sans-serif; color:var(--ink); cursor:pointer; }
+  .chips button.on { background:var(--navy); border-color:var(--navy); color:#fffaf0; }
+  .count { font-size:.84rem; color:var(--muted); margin:0 0 8px; }
+  table.rep { width:100%; border-collapse:separate; border-spacing:0; background:var(--paper); border:1px solid var(--line); border-radius:12px; overflow:hidden; font-size:.9rem; }
+  table.rep th { text-align:left; padding:10px 12px; background:var(--tint); color:var(--navy); font:700 .8rem "Segoe UI",system-ui,sans-serif; text-transform:uppercase; letter-spacing:.03em; border-bottom:1px solid var(--line); }
+  table.rep td { padding:11px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
+  table.rep tr:last-child td { border-bottom:0; }
+  td.n { color:var(--muted); width:36px; }
+  .cname { font-weight:700; color:var(--ink); overflow-wrap:anywhere; }
+  .crole { font-size:.82rem; color:var(--muted); }
+  .badge { display:inline-block; padding:3px 10px; border-radius:99px; font:700 .78rem "Segoe UI",system-ui,sans-serif; white-space:nowrap; }
+  .b-applied { background:#e2f3ee; color:#1f6f5b; } .b-could_not { background:#f6ecd8; color:#8a5a12; } .b-not_interested { background:#ebe9e3; color:#5d5d58; } .b-opened { background:#e6eefb; color:var(--navy); }
+  .sub { font-size:.8rem; color:var(--muted); margin-top:3px; overflow-wrap:anywhere; }
+  .when { white-space:nowrap; }
+  .empty { padding:36px 20px; text-align:center; color:var(--muted); border:1px dashed var(--line2); border-radius:12px; background:var(--paper); }
+  .printhead { display:none; }
+  @media (max-width:760px) {
+    .stats { grid-template-columns:repeat(2, 1fr); }
+    table.rep thead { display:none; }
+    table.rep, table.rep tbody, table.rep tr, table.rep td { display:block; width:auto; }
+    table.rep tr { padding:12px 14px; border-bottom:1px solid var(--line); }
+    table.rep tr:last-child { border-bottom:0; }
+    table.rep td { padding:2px 0; border:0; }
+    td.n { display:none !important; }
+    td.res { margin:6px 0 4px; }
+    td.when { white-space:normal; font-size:.84rem; }
+    td.when:before { content:attr(data-l) ": "; color:var(--muted); }
+  }
+  @media print {
+    .hero, .me, .tb, .count, .noprint { display:none !important; }
+    .printhead { display:block; margin-bottom:10px; }
+    .printhead h1 { font:700 1.3rem Georgia,serif; margin:0 0 4px; color:#000; }
+    body { background:#fff; }
+    .stat { border-color:#bbb; } .stat.on { outline:0; }
+    table.rep { font-size:.78rem; border-color:#bbb; }
+    table.rep tr { break-inside:avoid; }
+  }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <div class="eyebrow">Foundation Course &nbsp;&middot;&nbsp; FEC-28</div>
+    <h1>My apply report</h1>
+    <p>Every company you opened or answered on the apply page, with the date and time the system recorded.</p>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="printhead"><h1>FEC-28 apply report</h1><div id="phWho"></div></div>
+  <div id="meBox" class="card me" hidden>
+    <div class="who">Report of <b id="meName"></b><small id="meRoll"></small></div>
+    <div class="acts">
+      <a class="plain" href="/apply">Back to companies</a>
+      <button class="plain" id="print" type="button">Print / Save as PDF</button>
+      <button class="plain" id="logout" type="button">Log out</button>
+    </div>
+  </div>
+  <div id="root"><p class="facts">Loading your report...</p></div>
+</main>
+
+<script>
+(function () {
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  function el(tag, props, parent) { var e = document.createElement(tag); Object.keys(props || {}).forEach(function (k) { e[k] = props[k]; }); if (parent) parent.appendChild(e); return e; }
+  function load(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  function forget() { try { localStorage.removeItem('applyRoll'); localStorage.removeItem('applyEmail'); } catch (e) { /* not available */ } }
+  function toLogin() { window.location.replace('/apply-login?next=report'); }
+
+  var LABEL = { applied: 'Applied', could_not: 'Could not apply', not_interested: 'Not interested', '': 'Opened, not answered' };
+  var REASON = { link_not_working: 'The link is not working', job_closed: 'The job is closed or expired', no_relevant_opening: 'Could not find a relevant opening', other: 'Another reason' };
+  var FILTERS = [['all', 'All'], ['applied', 'Applied'], ['could_not', 'Could not apply'], ['not_interested', 'Not interested'], ['', 'Opened, not answered']];
+  function when(iso) {
+    if (!iso) return '-';
+    var d = new Date(iso);
+    return d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  }
+
+  var R = null, FILTER = 'all', Q = '';
+
+  function draw() {
+    var root = $('#root'); root.textContent = '';
+    var s = R.summary;
+    var stats = el('div', { className: 'stats' }, root);
+    [['applied', 'Applied', s.applied], ['could_not', 'Could not apply', s.could_not], ['not_interested', 'Not interested', s.not_interested], ['', 'Opened, not answered', s.opened_only]].forEach(function (x) {
+      var b = el('button', { type: 'button', className: 'stat ' + (x[0] || 'opened') + (FILTER === x[0] ? ' on' : '') }, stats);
+      el('b', { textContent: x[2] }, b); el('span', { textContent: x[1] }, b);
+      b.onclick = function () { FILTER = FILTER === x[0] ? 'all' : x[0]; draw(); };
+    });
+    var facts = el('p', { className: 'facts' }, root);
+    if (!s.total) {
+      el('div', { className: 'empty', innerHTML: 'You have not opened any company on the apply page yet.<br><a href="/apply">Go to the companies</a>' }, root);
+      return;
+    }
+    facts.innerHTML = '';
+    var add = function (label, value) { if (facts.childNodes.length) facts.appendChild(document.createTextNode(' · ')); facts.appendChild(document.createTextNode(label + ' ')); el('b', { textContent: value }, facts); };
+    add('Companies opened:', String(s.total));
+    add('First activity:', when(s.first_activity));
+    add('Last activity:', when(s.last_activity));
+    var rs = Object.keys(s.reasons || {});
+    if (rs.length) { facts.appendChild(el('br')); facts.appendChild(document.createTextNode('Could not apply because: ' + rs.map(function (k) { return (REASON[k] || k) + ' (' + s.reasons[k] + ')'; }).join(', '))); }
+
+    var tb = el('div', { className: 'tb' }, root);
+    var q = el('input', { type: 'search', placeholder: 'Search a company or role', value: Q }, tb);
+    q.oninput = function () { Q = q.value; drawRows(); };
+    var chips = el('div', { className: 'chips' }, tb);
+    FILTERS.forEach(function (f) {
+      var b = el('button', { type: 'button', textContent: f[1], className: FILTER === f[0] ? 'on' : '' }, chips);
+      b.onclick = function () { FILTER = f[0]; draw(); };
+    });
+    el('p', { className: 'count', id: 'count' }, root);
+    el('div', { id: 'rows' }, root);
+    drawRows();
+  }
+
+  function drawRows() {
+    var box = $('#rows'); box.textContent = '';
+    var q = Q.trim().toLowerCase();
+    var list = R.rows.filter(function (r) {
+      if (FILTER !== 'all' && r.response !== FILTER) return false;
+      return !q || (r.name + ' ' + r.domain).toLowerCase().indexOf(q) > -1;
+    });
+    $('#count').textContent = list.length === R.rows.length ? 'Showing all ' + list.length + ' companies, latest first.' : 'Showing ' + list.length + ' of ' + R.rows.length + ' companies.';
+    if (!list.length) { el('div', { className: 'empty', textContent: 'Nothing here.' }, box); return; }
+    var t = el('table', { className: 'rep' }, box);
+    var hr = el('tr', {}, el('thead', {}, t));
+    ['#', 'Company', 'Your response', 'Opened the link', 'Answered'].forEach(function (h) { el('th', { textContent: h }, hr); });
+    var tbody = el('tbody', {}, t);
+    list.forEach(function (r, i) {
+      var tr = el('tr', {}, tbody);
+      el('td', { className: 'n', textContent: i + 1 }, tr);
+      var c = el('td', {}, tr);
+      el('div', { className: 'cname', textContent: r.name }, c);
+      el('div', { className: 'crole', textContent: r.domain || r.group }, c);
+      var res = el('td', { className: 'res' }, tr);
+      el('span', { className: 'badge b-' + (r.response || 'opened'), textContent: LABEL[r.response] }, res);
+      if (r.response === 'could_not') el('div', { className: 'sub', textContent: (REASON[r.reason] || r.reason) + (r.note ? ': ' + r.note : '') }, res);
+      else if (r.note) el('div', { className: 'sub', textContent: r.note }, res);
+      var o = el('td', { className: 'when' }, tr); o.setAttribute('data-l', 'Opened');
+      o.appendChild(document.createTextNode(when(r.first_opened)));
+      if (r.opens > 1) el('div', { className: 'sub', textContent: 'opened ' + r.opens + ' times' }, o);
+      var a = el('td', { className: 'when' }, tr); a.setAttribute('data-l', 'Answered');
+      a.appendChild(document.createTextNode(r.response ? when(r.first_answered) : '-'));
+      if (r.response && r.changes > 0 && r.last_answered !== r.first_answered) el('div', { className: 'sub', textContent: 'last changed ' + when(r.last_answered) }, a);
+    });
+  }
+
+  var roll = load('applyRoll'), email = load('applyEmail');
+  if (!roll || !email) { toLogin(); return; }
+  $('#logout').onclick = function () { forget(); toLogin(); };
+  $('#print').onclick = function () { FILTER = 'all'; Q = ''; draw(); window.print(); };
+  fetch('/api/apply?action=report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ roll: roll, email: email }) })
+    .then(function (r) { return r.json().then(function (d) { return { status: r.status, data: d }; }); })
+    .then(function (res) {
+      if (res.status === 401) { forget(); toLogin(); return; }
+      if (res.status === 403) { forget(); $('#root').textContent = 'This page is for CS, IT and AI & DS students.'; return; }
+      if (res.status !== 200) { $('#root').textContent = (res.data && res.data.error) || 'Could not load your report.'; return; }
+      R = res.data;
+      $('#meName').textContent = R.name || R.roll;
+      $('#meRoll').textContent = 'Roll no. ' + R.roll;
+      $('#phWho').textContent = (R.name ? R.name + ' · ' : '') + 'Roll no. ' + R.roll + ' · printed ' + when(new Date().toISOString());
+      $('#meBox').hidden = false;
+      draw();
+    }).catch(function () { $('#root').textContent = 'Could not reach the server. Check your internet and try again.'; });
+})();
+</script>
+</body>
+</html>
