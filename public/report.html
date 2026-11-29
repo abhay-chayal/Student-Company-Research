@@ -54,14 +54,34 @@
     td.when { white-space:normal; font-size:.84rem; }
     td.when:before { content:attr(data-l) ": "; color:var(--muted); }
   }
+  .dl { display:flex; gap:8px; flex-wrap:wrap; margin:0 0 6px; }
+  .dl button { height:42px; padding:0 20px; border-radius:99px; border:0; background:var(--navy); color:#fffaf0; font:700 .9rem "Segoe UI",system-ui,sans-serif; cursor:pointer; box-shadow:0 2px 8px rgba(30,58,95,.2); }
+  .dl button.alt { background:#1f7a4d; box-shadow:0 2px 8px rgba(31,122,77,.2); }
+  .dl button:hover { filter:brightness(1.1); }
+  .dl button:disabled { opacity:.6; cursor:wait; }
+  details.guide { background:var(--paper); border:1px solid var(--line); border-radius:10px; margin:0 0 18px; font-size:.9rem; }
+  details.guide summary { cursor:pointer; padding:10px 14px; font-weight:600; color:var(--navy); }
+  details.guide ol { margin:0; padding:0 18px 12px 34px; line-height:1.6; }
+  .dlmsg { font-size:.84rem; color:var(--bad); min-height:1.1em; margin:0 0 8px; }
+  #sheet { display:none; }
+  @page { size:A4 portrait; margin:12mm 10mm 14mm; @bottom-right { content:"Page " counter(page) " of " counter(pages); font:8pt Arial,sans-serif; color:#555; } }
   @media print {
-    .hero, .me, .tb, .count, .noprint { display:none !important; }
-    .printhead { display:block; margin-bottom:10px; }
-    .printhead h1 { font:700 1.3rem Georgia,serif; margin:0 0 4px; color:#000; }
-    body { background:#fff; }
-    .stat { border-color:#bbb; } .stat.on { outline:0; }
-    table.rep { font-size:.78rem; border-color:#bbb; }
-    table.rep tr { break-inside:avoid; }
+    body { background:#fff !important; }
+    body > *:not(main), main > *:not(#sheet) { display:none !important; }
+    main.wrap { padding:0; max-width:none; }
+    #sheet { display:block; font:8pt Arial,Helvetica,sans-serif; color:#000; }
+    #sheet h1 { font:bold 13pt Arial,sans-serif; margin:0 0 4px; color:#1e3a5f; }
+    #sheet .line { margin:0 0 2px; }
+    #sheet .line b { font-weight:bold; }
+    #sheet .small { font-size:7.5pt; color:#555; margin:2px 0 8px; }
+    #sheet table { width:100%; border-collapse:collapse; table-layout:fixed; }
+    #sheet thead { display:table-header-group; }
+    #sheet th { background:#1e3a5f !important; color:#fff !important; font-weight:bold; text-align:left; padding:3px 4px; border:1px solid #888; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    #sheet td.t { white-space:nowrap; }
+    #sheet td { padding:2px 4px; border:1px solid #b7b7b7; vertical-align:top; overflow-wrap:anywhere; }
+    #sheet tr { break-inside:avoid; }
+    #sheet tbody tr:nth-child(even) td { background:#f3f6fa !important; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    #sheet .sign { display:flex; justify-content:space-between; margin-top:28px; break-inside:avoid; }
   }
 </style>
 </head>
@@ -75,16 +95,25 @@
 </header>
 
 <main class="wrap">
-  <div class="printhead"><h1>FEC-28 apply report</h1><div id="phWho"></div></div>
   <div id="meBox" class="card me" hidden>
     <div class="who">Report of <b id="meName"></b><small id="meRoll"></small></div>
     <div class="acts">
       <a class="plain" href="/apply">Back to companies</a>
-      <button class="plain" id="print" type="button">Print / Save as PDF</button>
-      <button class="plain" id="logout" type="button">Log out</button>
+            <button class="plain" id="logout" type="button">Log out</button>
     </div>
   </div>
+  <div id="dlBox" hidden>
+    <div class="dl"><button id="pdf" type="button">Download PDF</button><button id="xlsx" class="alt" type="button">Download Excel</button></div>
+    <p class="dlmsg" id="dlmsg"></p>
+    <details class="guide"><summary>How to download and print your report</summary><ol>
+      <li>Press <b>Download PDF</b>. A print screen opens.</li>
+      <li>On a phone: at the top, choose <b>Save as PDF</b> as the printer, then press the download button. On a laptop: choose <b>Save as PDF</b> (or your printer) and press <b>Save</b>.</li>
+      <li>The PDF is in your Downloads. Print it, sign it, and submit it to the department.</li>
+      <li><b>Download Excel</b> gives the same report as an Excel file, if you are asked for the file.</li>
+    </ol></details>
+  </div>
   <div id="root"><p class="facts">Loading your report...</p></div>
+  <div id="sheet"></div>
 </main>
 
 <script>
@@ -169,14 +198,60 @@
       if (r.opens > 1) el('div', { className: 'sub', textContent: 'opened ' + r.opens + ' times' }, o);
       var a = el('td', { className: 'when' }, tr); a.setAttribute('data-l', 'Answered');
       a.appendChild(document.createTextNode(r.response ? when(r.first_answered) : '-'));
-      if (r.response && r.changes > 0 && r.last_answered !== r.first_answered) el('div', { className: 'sub', textContent: 'last changed ' + when(r.last_answered) }, a);
+      if (r.response && r.changes > 0 && when(r.last_answered) !== when(r.first_answered)) el('div', { className: 'sub', textContent: 'last changed ' + when(r.last_answered) }, a);
     });
+  }
+
+  function short(iso) {
+    if (!iso) return '-';
+    var p = {}; new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: '2-digit', hour: 'numeric', minute: '2-digit', hour12: true }).formatToParts(new Date(iso)).forEach(function (x) { p[x.type] = x.value; });
+    return p.day + '-' + p.month + '-' + p.year + ', ' + p.hour + ':' + p.minute + ' ' + String(p.dayPeriod || '').toLowerCase();
+  }
+  var SHORT_REASON = { link_not_working: 'Link not working', job_closed: 'Job closed', no_relevant_opening: 'No relevant role', other: 'Other reason' };
+  var SHORT_LABEL = { applied: 'Applied', could_not: 'Could not apply', not_interested: 'Not interested', '': 'Not answered' };
+  function shortRole(r) { var d = r.domain || r.group || ''; return /^general/i.test(d) ? 'General' : d; }
+  function drawSheet() {
+    var sh = $('#sheet'); sh.textContent = '';
+    var s = R.summary;
+    el('h1', { textContent: 'FEC-28 Apply Report' }, sh);
+    var l1 = el('div', { className: 'line' }, sh);
+    [['Name: ', R.name || '-'], ['     Roll no: ', R.roll], ['     Branch: ', R.branch || '-']].forEach(function (x) { l1.appendChild(document.createTextNode(x[0].replace(/ /g, '\u00a0'))); el('b', { textContent: x[1] }, l1); });
+    el('div', { className: 'line', textContent: 'Companies: ' + s.total + '  |  Applied: ' + s.applied + '  |  Could not apply: ' + s.could_not + '  |  Not interested: ' + s.not_interested + '  |  Not answered: ' + s.opened_only }, sh);
+    el('div', { className: 'small', textContent: 'Generated from the apply page on ' + short(new Date().toISOString()) + ' (Indian time). Times are as recorded by the system.' }, sh);
+    var t = el('table', {}, sh);
+    var cg = el('colgroup', {}, t);
+    ['4.5%', '24%', '19.5%', '12%', '12%', '14%', '14%'].forEach(function (w) { el('col', {}, cg).style.width = w; });
+    var hr = el('tr', {}, el('thead', {}, t));
+    ['S.No', 'Company', 'Role', 'Response', 'Reason', 'Link opened on', 'Answered on'].forEach(function (h) { el('th', { textContent: h }, hr); });
+    var tb = el('tbody', {}, t);
+    R.rows.forEach(function (r, i) {
+      var tr = el('tr', {}, tb);
+      [i + 1, r.name, shortRole(r), SHORT_LABEL[r.response], r.response === 'could_not' ? (SHORT_REASON[r.reason] || r.reason) : '', short(r.first_opened), r.response ? short(r.first_answered) : '-']
+        .forEach(function (v, k) { el('td', { textContent: v, className: k > 4 ? 't' : '' }, tr); });
+    });
+    var sg = el('div', { className: 'sign' }, sh);
+    el('span', { textContent: 'Student signature: ______________________' }, sg);
+    el('span', { textContent: 'Mentor signature: ______________________' }, sg);
+  }
+  function downloadExcel() {
+    var b = $('#xlsx'); b.disabled = true; $('#dlmsg').textContent = '';
+    fetch('/api/apply?action=report_xlsx', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ roll: roll, email: email }) })
+      .then(function (r) { if (r.status !== 200) throw new Error('status ' + r.status); return r.blob(); })
+      .then(function (blob) {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = 'FEC-28_Apply_Report_' + R.roll + '.xlsx';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+      })
+      .catch(function () { $('#dlmsg').textContent = 'Could not download the Excel file. Check your internet and try again.'; })
+      .then(function () { b.disabled = false; });
   }
 
   var roll = load('applyRoll'), email = load('applyEmail');
   if (!roll || !email) { toLogin(); return; }
   $('#logout').onclick = function () { forget(); toLogin(); };
-  $('#print').onclick = function () { FILTER = 'all'; Q = ''; draw(); window.print(); };
+  $('#pdf').onclick = function () { drawSheet(); var old = document.title; document.title = 'FEC-28_Apply_Report_' + R.roll; window.print(); document.title = old; };
+  $('#xlsx').onclick = downloadExcel;
   fetch('/api/apply?action=report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ roll: roll, email: email }) })
     .then(function (r) { return r.json().then(function (d) { return { status: r.status, data: d }; }); })
     .then(function (res) {
@@ -186,8 +261,7 @@
       R = res.data;
       $('#meName').textContent = R.name || R.roll;
       $('#meRoll').textContent = 'Roll no. ' + R.roll;
-      $('#phWho').textContent = (R.name ? R.name + ' · ' : '') + 'Roll no. ' + R.roll + ' · printed ' + when(new Date().toISOString());
-      $('#meBox').hidden = false;
+      $('#meBox').hidden = false; $('#dlBox').hidden = !R.summary.total;
       draw();
     }).catch(function () { $('#root').textContent = 'Could not reach the server. Check your internet and try again.'; });
 })();

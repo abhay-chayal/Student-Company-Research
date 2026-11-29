@@ -1,7 +1,8 @@
+const ExcelJS = require('exceljs');
 const { send, readBody } = require('../lib/http');
 const { getDb } = require('../lib/db');
 const { rollNumber, emailAddress } = require('../lib/normalize');
-const { branchOf } = require('../lib/rollout');
+const { branchOf, BRANCH_LABEL } = require('../lib/rollout');
 const { domainGroup, isTechRelevant, GENERAL, OTHER } = require('../lib/domaingroups');
 const { publishAll } = require('../lib/applybatch');
 
@@ -81,6 +82,50 @@ async function buildReport(db, rollKey, st) {
   };
 }
 
+const RESPONSE_LABEL = { applied: 'Applied', could_not: 'Could not apply', not_interested: 'Not interested', '': 'Not answered' };
+const REASON_LABEL = { link_not_working: 'Link not working', job_closed: 'Job closed', no_relevant_opening: 'No relevant role', other: 'Other reason' };
+
+/** "15-11-26, 8:10 pm" in Indian time; '' when there is no time. */
+function shortTime(iso) {
+  if (!iso) return '';
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: '2-digit', hour: 'numeric', minute: '2-digit', hour12: true })
+    .formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+  return p.day + '-' + p.month + '-' + p.year + ', ' + p.hour + ':' + p.minute + ' ' + String(p.dayPeriod || '').toLowerCase();
+}
+
+/** The report as a small, gridded Excel sheet that prints on A4. */
+async function reportWorkbook(r) {
+  const book = new ExcelJS.Workbook();
+  const ws = book.addWorksheet('Apply report', {
+    pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '6:6', margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 } },
+    headerFooter: { oddFooter: '&L' + r.roll + '&RPage &P of &N' },
+  });
+  ws.columns = [{ width: 5 }, { width: 30 }, { width: 24 }, { width: 16 }, { width: 20 }, { width: 15 }, { width: 15 }];
+  const s = r.summary;
+  ws.mergeCells('A1:G1'); ws.getCell('A1').value = 'FEC-28 Apply Report';
+  ws.getCell('A1').font = { bold: true, size: 14, color: { argb: 'FF1E3A5F' } };
+  ws.mergeCells('A2:G2'); ws.getCell('A2').value = 'Name: ' + (r.name || '-') + '     Roll no: ' + r.roll + '     Branch: ' + (r.branch || '-');
+  ws.mergeCells('A3:G3'); ws.getCell('A3').value = 'Companies: ' + s.total + '     Applied: ' + s.applied + '     Could not apply: ' + s.could_not + '     Not interested: ' + s.not_interested + '     Not answered: ' + s.opened_only;
+  ws.mergeCells('A4:G4'); ws.getCell('A4').value = 'Generated from the apply page on ' + shortTime(new Date().toISOString()) + ' (Indian time). Times are as recorded by the system.';
+  ws.getCell('A2').font = { bold: true, size: 10 };
+  ws.getCell('A3').font = { size: 10 };
+  ws.getCell('A4').font = { italic: true, size: 9, color: { argb: 'FF666666' } };
+  const head = ws.getRow(6);
+  head.values = ['S.No', 'Company', 'Role', 'Response', 'Reason', 'Link opened on', 'Answered on'];
+  const thin = { style: 'thin', color: { argb: 'FFB7B7B7' } }, box = { top: thin, left: thin, bottom: thin, right: thin };
+  head.eachCell((c) => { c.font = { bold: true, size: 9, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A5F' } }; c.border = box; c.alignment = { vertical: 'middle' }; });
+  r.rows.forEach((x, i) => {
+    const row = ws.addRow([i + 1, x.name, /^general/i.test(x.domain || x.group || '') ? 'General' : (x.domain || x.group), RESPONSE_LABEL[x.response], x.response === 'could_not' ? (REASON_LABEL[x.reason] || x.reason) : '', shortTime(x.first_opened) || '-', x.response ? shortTime(x.first_answered) : '-']);
+    row.eachCell({ includeEmpty: true }, (c) => { c.font = { size: 9 }; c.border = box; c.alignment = { vertical: 'top', wrapText: true }; });
+    if (i % 2) row.eachCell({ includeEmpty: true }, (c) => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF3F6FA' } }; });
+  });
+  ws.views = [{ state: 'frozen', ySplit: 6 }];
+  const end = ws.rowCount + 3;
+  ws.getCell('A' + end).value = 'Student signature: ____________________';
+  ws.getCell('E' + end).value = 'Mentor signature: ____________________';
+  return book.xlsx.writeBuffer();
+}
+
 module.exports = async (req, res) => {
   const db = getDb();
   const action = (req.query && req.query.action) || '';
@@ -124,11 +169,18 @@ module.exports = async (req, res) => {
       return send(res, 200, { tiles, total: companies.length, companies });
     }
 
-    if (action === 'report') {
+    if (action === 'report' || action === 'report_xlsx') {
       const st = await db.applyStatus(roll.value, email.value);
       if (!st) return send(res, 401, { error: MESSAGES.identity });
       const student = await db.getStudentForFix(roll.value, email.value);
-      return send(res, 200, { name: student ? student.name : '', roll: roll.value, ...(await buildReport(db, roll.value, st)) });
+      const report = { name: student ? student.name : '', roll: roll.value, branch: BRANCH_LABEL[branchOf(roll.value)] || '', ...(await buildReport(db, roll.value, st)) };
+      if (action === 'report') return send(res, 200, report);
+      const buffer = await reportWorkbook(report);
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', 'attachment; filename="FEC-28_Apply_Report_' + roll.value + '.xlsx"');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.end(Buffer.from(buffer));
     }
 
     const companyId = Number(body.company_id);

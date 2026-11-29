@@ -377,7 +377,7 @@ const EMAIL = 'student@gmail.com';
   // ---- review import and "fix my companies" ----
   const fixApi = require('../api/fix');
   const call = (handler, { method = 'POST', query = {}, body = {}, headers = {} } = {}) => new Promise((resolve) => {
-    const res = { statusCode: 200, setHeader() {}, end(text) { let json = null; try { json = JSON.parse(text); } catch (e) { /* not json */ } resolve({ status: res.statusCode, json, text }); } };
+    const res = { statusCode: 200, headers: {}, setHeader(k, v) { res.headers[k.toLowerCase()] = v; }, end(text) { let json = null; try { json = JSON.parse(text); } catch (e) { /* not json */ } resolve({ status: res.statusCode, json, text, raw: text, headers: res.headers }); } };
     handler({ method, query, body, headers }, res);
   });
   const adminCall = (action, body, password = 'secret-test-pw') => call(admin, { query: { action }, body, headers: { 'x-admin-password': password } });
@@ -749,6 +749,19 @@ const EMAIL = 'student@gmail.com';
     assert.deepStrictEqual([opened.response, opened.opens, opened.first_answered], ['', 2, ''], 'opened twice, not answered, no answer time made up');
     assert(r.json.rows.every((x) => x.name), 'every row has the company name');
     assert(!/@|roll_key|student_name|package_lpa|revenue/i.test(JSON.stringify(r.json.rows)), 'nothing private in the rows');
+    assert.strictEqual(r.json.branch, 'CS');
+    assert.strictEqual((await acall('report_xlsx', { roll: ME.roll, email: 'wrong@student.com' })).status, 401, 'the Excel needs the login too');
+    const x = await call(applyApi, { method: 'POST', query: { action: 'report_xlsx' }, body: ME });
+    assert.strictEqual(x.status, 200);
+    assert(/FEC-28_Apply_Report_23EARCS001\.xlsx/.test(x.headers['content-disposition']), 'named after the roll number');
+    const ExcelJS = require('exceljs');
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(x.raw);
+    const ws = book.getWorksheet('Apply report');
+    assert(/Roll no: 23EARCS001/.test(ws.getCell('A2').value), 'name and roll on top');
+    assert.deepStrictEqual(ws.getRow(6).values.slice(1), ['S.No', 'Company', 'Role', 'Response', 'Reason', 'Link opened on', 'Answered on']);
+    assert.strictEqual(ws.getRow(7 + 3).getCell(1).value, 4, 'one row per company');
+    assert(/^\d\d-\d\d-\d\d, \d{1,2}:\d\d (am|pm)$/.test(ws.getRow(7).getCell(6).value), 'short Indian time: ' + ws.getRow(7).getCell(6).value);
     const other = await acall('report', { roll: '23EARCS003', email: 'apply3@student.com' });
     assert(!other.json.rows.some((x) => [id2, id4].includes(x.company_id) && x.response === 'applied' && x.opens === 2), 'another student does not see these answers');
   });
