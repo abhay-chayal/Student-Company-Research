@@ -319,13 +319,28 @@ const five = (names, extra) => names.map((n) => company(n, null, extra));
       assert.strictEqual((await q("select count(*)::int n from (select company_id from apply_items group by company_id having count(*) > 1) x")).rows[0].n, 0, 'no company twice');
     });
 
+    await t('report check: a mentor decision needs a name and, to return, a reason; the latest is kept and every one is logged', async () => {
+      const dec = async (roll, d, note, mentor) => (await q('select apply_report_decide($1,$2,$3,$4,$5::jsonb) r', [roll, d, note, mentor, '{"total":5}'])).rows[0].r;
+      assert.strictEqual((await dec('23EARCS901', 'returned', '', 'Dr Rao')).code, 'note');
+      assert.strictEqual((await dec('23EARCS901', 'approved', '', 'R')).code, 'mentor');
+      assert.strictEqual((await dec('23EARCS901', 'maybe', '', 'Dr Rao')).code, 'decision');
+      assert.strictEqual((await dec('NOSUCH001', 'approved', '', 'Dr Rao')).code, 'missing');
+      assert.strictEqual((await dec('23EARCS901', 'returned', 'Printout does not match', 'Dr Rao')).ok, true);
+      assert.strictEqual((await dec('23EARCS901', 'approved', 'ignored? no, kept', 'Dr Iyer')).ok, true);
+      const row = (await q("select decision, mentor_name, snapshot from apply_report_reviews where roll_key = '23EARCS901'")).rows;
+      assert.strictEqual(row.length, 1, 'one row per student');
+      assert.deepStrictEqual([row[0].decision, row[0].mentor_name, row[0].snapshot.total], ['approved', 'Dr Iyer', 5]);
+      const log = (await q("select decision from apply_report_review_log where roll_key = '23EARCS901' order by id")).rows.map((x) => x.decision);
+      assert.deepStrictEqual(log, ['returned', 'approved']);
+    });
+
     // ---------------- who can read the data ----------------
     await t('the public (anon) role cannot read or call anything', async () => {
       const c = new Client(conn);
       await c.connect();
       try {
         for (const sql of ['select * from students', 'select * from companies', 'select * from reserved_companies', 'select * from company_history', 'select restore_company(1)', "select mentor_decide('X',1,'approved','','Dr')", 'select * from mentor_log', "select save_details('X','x@x.com',1,'{}'::jsonb)",
-          "select submit_entry('X','X','X','x@x.com','[]'::jsonb)", "select fix_company('X','x@x.com',1,'d','','')", "select apply_review('[]'::jsonb)", 'select * from apply_batches', 'select * from apply_responses', 'select * from apply_clicks', "select apply_publish('2030-02-01','CS',array['X'],'auto')", "select apply_publish_all('manual')", "select apply_record_click('X','x@x.com',1,'domain')", "select apply_save_response('X','x@x.com',1,'applied','','')"]) {
+          "select submit_entry('X','X','X','x@x.com','[]'::jsonb)", "select fix_company('X','x@x.com',1,'d','','')", "select apply_review('[]'::jsonb)", 'select * from apply_batches', 'select * from apply_responses', 'select * from apply_clicks', "select apply_publish('2030-02-01','CS',array['X'],'auto')", "select apply_publish_all('manual')", "select apply_record_click('X','x@x.com',1,'domain')", "select apply_save_response('X','x@x.com',1,'applied','','')", 'select * from apply_report_reviews', 'select * from apply_report_review_log', "select apply_report_decide('X','approved','','Dr','{}'::jsonb)"]) {
           await c.query('set role anon');
           await assert.rejects(c.query(sql), /permission denied/i, 'anon must not run: ' + sql);
           await c.query('reset role');

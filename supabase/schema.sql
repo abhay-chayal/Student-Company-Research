@@ -640,3 +640,49 @@ revoke all on function apply_record_click(text, text, bigint, text) from public,
 grant execute on function apply_record_click(text, text, bigint, text) to service_role;
 revoke all on function apply_save_response(text, text, bigint, text, text, text) from public, anon, authenticated;
 grant execute on function apply_save_response(text, text, bigint, text, text, text) to service_role;
+
+-- ---- Mentor check of each student's apply report ----
+-- One row per student: the latest decision. Every decision is also kept in the log.
+-- snapshot = the report's numbers at the moment of the decision (total, applied, could_not, not_interested, opened_only).
+create table if not exists apply_report_reviews (
+  roll_key    text primary key,
+  decision    text not null check (decision in ('approved', 'returned')),
+  note        text not null default '',
+  mentor_name text not null,
+  decided_at  timestamptz not null default now(),
+  snapshot    jsonb not null default '{}'::jsonb
+);
+create table if not exists apply_report_review_log (
+  id          bigserial primary key,
+  at          timestamptz not null default now(),
+  roll_key    text not null,
+  decision    text not null,
+  note        text not null default '',
+  mentor_name text not null,
+  snapshot    jsonb not null default '{}'::jsonb
+);
+alter table apply_report_reviews    enable row level security;
+alter table apply_report_review_log enable row level security;
+
+create or replace function apply_report_decide(p_roll_key text, p_decision text, p_note text, p_mentor text, p_snapshot jsonb)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_mentor text := left(btrim(coalesce(p_mentor, '')), 40);
+  v_note   text := left(btrim(coalesce(p_note, '')), 300);
+begin
+  if p_decision not in ('approved', 'returned') then return jsonb_build_object('ok', false, 'code', 'decision'); end if;
+  if length(v_mentor) < 2 then return jsonb_build_object('ok', false, 'code', 'mentor'); end if;
+  if p_decision = 'returned' and length(v_note) < 3 then return jsonb_build_object('ok', false, 'code', 'note'); end if;
+  if not exists (select 1 from students where roll_key = p_roll_key) then return jsonb_build_object('ok', false, 'code', 'missing'); end if;
+  insert into apply_report_reviews (roll_key, decision, note, mentor_name, decided_at, snapshot)
+  values (p_roll_key, p_decision, v_note, v_mentor, now(), coalesce(p_snapshot, '{}'::jsonb))
+  on conflict (roll_key) do update
+     set decision = excluded.decision, note = excluded.note, mentor_name = excluded.mentor_name, decided_at = excluded.decided_at, snapshot = excluded.snapshot;
+  insert into apply_report_review_log (roll_key, decision, note, mentor_name, snapshot)
+  values (p_roll_key, p_decision, v_note, v_mentor, coalesce(p_snapshot, '{}'::jsonb));
+  return jsonb_build_object('ok', true);
+end;
+$$;
+revoke all on function apply_report_decide(text, text, text, text, jsonb) from public, anon, authenticated;
+grant execute on function apply_report_decide(text, text, text, text, jsonb) to service_role;

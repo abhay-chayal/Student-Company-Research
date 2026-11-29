@@ -765,6 +765,43 @@ const EMAIL = 'student@gmail.com';
     const other = await acall('report', { roll: '23EARCS003', email: 'apply3@student.com' });
     assert(!other.json.rows.some((x) => [id2, id4].includes(x.company_id) && x.response === 'applied' && x.opens === 2), 'another student does not see these answers');
   });
+  await t('mentor report check: the mentor sees the full report, approves or returns it, and the student sees the decision', async () => {
+    assert.strictEqual((await mcall('reports', { password: 'wrong' })).status, 401, 'mentor password needed');
+    const list = await mcall('reports');
+    assert.strictEqual(list.status, 200, list.text);
+    assert.strictEqual(list.json.ready, true);
+    assert.deepStrictEqual(list.json.branches.map((b) => b.code).sort(), ['AD', 'CS', 'IT'], 'only the branches with the apply page');
+    assert(!list.json.students.some((s) => /EAREC|MEN26/.test(s.roll_no)), 'no student of another branch');
+    const mine = list.json.students.find((s) => s.roll_no === ME.roll);
+    assert.deepStrictEqual([mine.total, mine.applied, mine.not_interested, mine.opened_only, mine.review], [4, 2, 1, 1, null]);
+    assert(!/@|"name"|email/i.test(JSON.stringify(list.json.students)), 'no names or emails in the list');
+
+    const rep = await mcall('report', { query: { roll: ME.roll.toLowerCase() } });
+    assert.strictEqual(rep.status, 200, rep.text);
+    assert.strictEqual(rep.json.rows.length, 4);
+    assert.strictEqual(rep.json.review, null);
+    assert.strictEqual((await mcall('report', { query: { roll: '23EAREC001' } })).status, 400, 'not for other branches');
+
+    const d = (o) => mcall('report_decide', { method: 'POST', body: { roll: ME.roll, mentor: 'Dr Rao', ...o } });
+    assert.strictEqual((await d({ decision: 'returned', note: '' })).json.code, 'note', 'returning needs a reason');
+    assert.strictEqual((await d({ decision: 'maybe' })).json.code, 'decision');
+    assert.strictEqual((await d({ decision: 'approved', mentor: 'R' })).json.code, 'mentor', 'the mentor name is needed');
+    assert.strictEqual((await d({ decision: 'returned', note: 'Printout does not match' })).status, 200);
+    let s = (await acall('report', ME)).json.review;
+    assert.deepStrictEqual([s.decision, s.note, s.mentor_name, s.changed], ['returned', 'Printout does not match', 'Dr Rao', false]);
+    assert.strictEqual((await d({ decision: 'approved' })).status, 200);
+    s = (await acall('report', ME)).json.review;
+    assert.deepStrictEqual([s.decision, s.note, s.changed], ['approved', '', false]);
+
+    await new Promise((r) => setTimeout(r, 5));
+    await acall('click', { ...ME, company_id: batchCompanies[4].company_id, link: 'domain' });   // the student does more after the approval
+    assert.strictEqual((await acall('report', ME)).json.review.changed, true, 'the student sees it will be checked again');
+    const again = (await mcall('reports')).json.students.find((x) => x.roll_no === ME.roll);
+    assert.deepStrictEqual([again.review.decision, again.changed, again.total], ['approved', true, 5], 'the mentor sees the change');
+    const log = await getDb().applyReportLog();
+    assert.deepStrictEqual(log.filter((x) => x.roll_key === ME.roll).map((x) => x.decision), ['approved', 'returned'], 'every decision is kept');
+    assert.strictEqual(log[0].snapshot.total, 4, 'with the numbers the mentor saw');
+  });
   await t('company change is off by default: only the links and details can be edited', async () => {
     delete process.env.ALLOW_COMPANY_CHANGE;
     try {

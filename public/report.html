@@ -63,6 +63,11 @@
   details.guide summary { cursor:pointer; padding:10px 14px; font-weight:600; color:var(--navy); }
   details.guide ol { margin:0; padding:0 18px 12px 34px; line-height:1.6; }
   .dlmsg { font-size:.84rem; color:var(--bad); min-height:1.1em; margin:0 0 8px; }
+  .mstat { border:1px solid var(--line); background:var(--paper); border-radius:10px; padding:11px 14px; margin:0 0 14px; font-size:.92rem; }
+  .mstat b { color:var(--navy); }
+  .mstat.approved { border-color:#b9dcbf; background:#f2faf3; } .mstat.approved b { color:#2f6b3f; }
+  .mstat.returned { border-color:#e6c3bc; background:#fdf5f3; } .mstat.returned b { color:var(--bad); }
+  .mstat .more { margin-top:4px; color:var(--muted); font-size:.86rem; }
   #sheet { display:none; }
   @page { size:A4 portrait; margin:12mm 10mm 14mm; @bottom-right { content:"Page " counter(page) " of " counter(pages); font:8pt Arial,sans-serif; color:#555; } }
   @media print {
@@ -102,6 +107,7 @@
             <button class="plain" id="logout" type="button">Log out</button>
     </div>
   </div>
+  <div id="mstat" class="mstat" hidden></div>
   <div id="dlBox" hidden>
     <div class="dl"><button id="pdf" type="button">Download PDF</button><button id="xlsx" class="alt" type="button">Download Excel</button></div>
     <p class="dlmsg" id="dlmsg"></p>
@@ -233,6 +239,16 @@
     el('span', { textContent: 'Student signature: ______________________' }, sg);
     el('span', { textContent: 'Mentor signature: ______________________' }, sg);
   }
+  function drawStatus() {
+    var box = $('#mstat'), rv = R.review; box.textContent = '';
+    if (!R.summary.total) { box.hidden = true; return; }
+    box.hidden = false; box.className = 'mstat' + (rv ? ' ' + rv.decision : '');
+    el('span', { textContent: 'Mentor check: ' }, box);
+    if (!rv) { el('b', { textContent: 'Waiting for the mentor to check your report.' }, box); return; }
+    el('b', { textContent: (rv.decision === 'approved' ? 'Approved' : 'Returned') + ' by ' + rv.mentor_name + ' on ' + when(rv.decided_at) + '.' }, box);
+    if (rv.decision === 'returned' && rv.note) el('div', { className: 'more', textContent: 'Reason: ' + rv.note }, box);
+    if (rv.changed) el('div', { className: 'more', textContent: 'You have opened or answered companies since then, so your mentor will check the report again.' }, box);
+  }
   function downloadExcel() {
     var b = $('#xlsx'); b.disabled = true; $('#dlmsg').textContent = '';
     fetch('/api/apply?action=report_xlsx', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ roll: roll, email: email }) })
@@ -262,6 +278,7 @@
       $('#meName').textContent = R.name || R.roll;
       $('#meRoll').textContent = 'Roll no. ' + R.roll;
       $('#meBox').hidden = false; $('#dlBox').hidden = !R.summary.total;
+      drawStatus();
       draw();
     }).catch(function () { $('#root').textContent = 'Could not reach the server. Check your internet and try again.'; });
 })();

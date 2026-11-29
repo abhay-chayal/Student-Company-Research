@@ -2,10 +2,12 @@ const { getDb } = require('../lib/db');
 const { send, readBody, isMentor } = require('../lib/http');
 const { rollNumber } = require('../lib/normalize');
 const { isComplete } = require('../lib/extras');
+const { buildReport, changedSince } = require('../lib/applyreport');
 
 // The mentor panel. One shared mentor login (MENTOR_PASSWORD), separate from the admin password.
 // A mentor sees roll numbers and company data only: never a student's name or email.
-// Actions: list (roll numbers by branch), student (one student's companies), decide, decide_all, log.
+// Actions: list (roll numbers by branch), student (one student's companies), decide, decide_all, log,
+//          reports / report / report_decide (the apply report of each CS, IT and AI & DS student: check it, approve or return it).
 const BRANCHES = [['AD', 'AI & DS'], ['CS', 'CS'], ['IT', 'IT'], ['EC', 'Electronics'], ['EE', 'Electrical'], ['ME', 'Mechanical'], ['OT', 'Other']];
 
 function branchOf(roll) {
@@ -22,6 +24,13 @@ const MESSAGES = {
   note: 'Write a short reason for the student (at least 3 characters).',
   details: 'The three company details are not filled yet, so this company cannot be approved. Choose not approve and say so.',
   missing: 'That student or company was not found.',
+};
+
+const APPLY_BRANCHES = ['CS', 'IT', 'AD'];   // only these students have the apply page
+const REPORT_MESSAGES = {
+  decision: 'Choose approve or return.',
+  note: 'Write the reason the student will read (at least 3 characters).',
+  not_set_up: 'Report checking is not set up in the database yet. Ask the admin to run supabase/schema.sql once.',
 };
 
 module.exports = async (req, res) => {
@@ -54,6 +63,53 @@ module.exports = async (req, res) => {
     }
 
     if (action === 'log') return send(res, 200, { log: (await db.mentorLog()).slice(0, 300) });
+
+    // ---- the apply report of each CS, IT and AI & DS student ----
+    if (action === 'reports') {
+      const [raw, reviews] = await Promise.all([db.applyRaw(), db.applyReportReviews()]);
+      const exists = new Set(raw.items.map((i) => i.company_id));
+      const byRoll = new Map();
+      const of = (k) => { if (!byRoll.has(k)) byRoll.set(k, { ids: new Set(), answers: new Map(), times: [] }); return byRoll.get(k); };
+      for (const c of raw.clicks) { if (!exists.has(c.company_id)) continue; const x = of(c.roll_key); x.ids.add(c.company_id); x.times.push(c.first_at); }
+      for (const r of raw.responses) { if (!exists.has(r.company_id)) continue; const x = of(r.roll_key); x.ids.add(r.company_id); x.answers.set(r.company_id, r.response); x.times.push(r.answered_at); }
+      const reviewOf = new Map((reviews || []).map((r) => [r.roll_key, r]));
+      const students = raw.students.filter((s) => APPLY_BRANCHES.includes(branchOf(s.roll_no))).map((s) => {
+        const x = byRoll.get(s.roll_key) || { ids: new Set(), answers: new Map(), times: [] };
+        const n = (v) => [...x.answers.values()].filter((a) => a === v).length;
+        const last = x.times.filter(Boolean).sort((p, q) => Date.parse(p) - Date.parse(q)).pop() || '';
+        const rv = reviewOf.get(s.roll_key) || null;
+        return {
+          roll_no: s.roll_no, branch: branchOf(s.roll_no), total: x.ids.size, applied: n('applied'), could_not: n('could_not'), not_interested: n('not_interested'),
+          opened_only: x.ids.size - x.answers.size, last_activity: last,
+          review: rv && { decision: rv.decision, note: rv.note, mentor_name: rv.mentor_name, decided_at: rv.decided_at },
+          changed: !!(rv && last && Date.parse(last) > Date.parse(rv.decided_at)),
+        };
+      }).sort((a, b) => natural(a.roll_no, b.roll_no));
+      return send(res, 200, { ready: reviews !== null, branches: BRANCHES.filter((b) => APPLY_BRANCHES.includes(b[0])).map(([code, label]) => ({ code, label })), students });
+    }
+
+    if (action === 'report') {
+      const roll = rollNumber(req.query && req.query.roll);
+      if (roll.error) return send(res, 400, { error: 'Enter a roll number.' });
+      if (!APPLY_BRANCHES.includes(branchOf(roll.value))) return send(res, 400, { error: 'Apply reports are for CS, IT and AI & DS students.' });
+      const s = await db.mentorStudent(roll.value);
+      if (!s) return send(res, 404, { error: MESSAGES.missing });
+      const [report, reviews] = await Promise.all([buildReport(db, s.roll_key, await db.applyActivity(s.roll_key)), db.applyReportReviews()]);
+      const rv = (reviews || []).find((r) => r.roll_key === s.roll_key) || null;
+      return send(res, 200, { ready: reviews !== null, roll_no: s.roll_no, branch: branchOf(s.roll_no), ...report, review: rv, changed: changedSince(report, rv) });
+    }
+
+    if (action === 'report_decide' && req.method === 'POST') {
+      const body = readBody(req);
+      const roll = rollNumber(body.roll);
+      if (roll.error) return send(res, 400, { ok: false, message: 'Enter a roll number.' });
+      if (!APPLY_BRANCHES.includes(branchOf(roll.value))) return send(res, 400, { ok: false, message: 'Apply reports are for CS, IT and AI & DS students.' });
+      const report = await buildReport(db, roll.value, await db.applyActivity(roll.value));
+      const { total, applied, could_not, not_interested, opened_only, last_activity } = report.summary;
+      const out = await db.applyReportDecide({ rollKey: roll.value, decision: String(body.decision || ''), note: body.note, mentor: body.mentor, snapshot: { total, applied, could_not, not_interested, opened_only, last_activity } });
+      if (out.ok) return send(res, 200, { ok: true });
+      return send(res, out.code === 'missing' ? 404 : out.code === 'not_set_up' ? 503 : 400, { ok: false, code: out.code, message: REPORT_MESSAGES[out.code] || MESSAGES[out.code] || 'Could not save.' });
+    }
 
     if ((action === 'decide' || action === 'decide_all') && req.method === 'POST') {
       const body = readBody(req);
