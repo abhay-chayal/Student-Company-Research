@@ -35,6 +35,20 @@ alter table companies add column if not exists revenue_currency  text not null d
 
 alter table students add column if not exists email text not null default '';
 
+-- Keeping the five companies current (links expire, openings close):
+--   retired_at       a company the student replaced. It is kept, so every student's apply answers for it stay as they were,
+--                    and it stays taken (it cannot be chosen again). It is no longer one of the student's five.
+--   links_updated_at when the student last changed its links
+--   checked_at       when the student last confirmed it: still open, links updated, or newly added
+--   replaced_from    the company this one replaced
+alter table companies add column if not exists retired_at       timestamptz;
+alter table companies add column if not exists links_updated_at timestamptz;
+alter table companies add column if not exists checked_at       timestamptz;
+alter table companies add column if not exists replaced_from    bigint;
+-- five active companies per student: a retired company no longer holds its place
+alter table companies drop constraint if exists companies_student_id_position_key;
+create unique index if not exists companies_active_position on companies (student_id, position) where retired_at is null;
+
 -- Companies that are already taken before any student starts (the college's existing list).
 create table if not exists reserved_companies (
   id        bigserial primary key,
@@ -190,6 +204,18 @@ create table if not exists company_history (
   restored_at   timestamptz
 );
 create index if not exists company_history_roll on company_history (roll_key, changed_at);
+
+-- Every time a student checks one of their companies: still_open | links | details | replaced
+create table if not exists company_checks (
+  id         bigserial primary key,
+  at         timestamptz not null default now(),
+  roll_key   text not null,
+  position   smallint not null,
+  company_id bigint not null,
+  action     text not null
+);
+create index if not exists company_checks_roll on company_checks (roll_key, at);
+alter table company_checks enable row level security;
 alter table company_history add column if not exists employee_strength text not null default '';
 alter table company_history add column if not exists package_lpa       numeric(6,2);
 alter table company_history add column if not exists revenue_amount    numeric(14,2);
@@ -210,16 +236,16 @@ begin
      set review_status = i.status, review_note = i.reason
     from items i
     join students s on s.roll_key = i.roll
-   where c.student_id = s.id and c.name_key = i.name_key
+   where c.student_id = s.id and c.name_key = i.name_key and c.retired_at is null
      and i.status in ('new', 'accepted', 'to_fix', 'pending', 'resubmitted');
   get diagnostics v_count = row_count;
   return v_count;
 end;
 $$;
 
--- A student corrects one company. The roll number and the email must match, accepted
--- companies are locked, and a changed name or website goes through the same uniqueness
--- checks as a new submission (ignoring this company's own old values).
+-- A student corrects one company. The roll number and the email must match. The links of every company can be
+-- updated (an accepted company stays accepted; a "to fix" one goes back to the mentor); a changed name or website goes through the same uniqueness
+-- checks as a new submission (ignoring this company's own old values). Saving with nothing changed = "still open".
 drop function if exists fix_company(text, text, integer, text, text, text, text, text, text, text);
 create or replace function fix_company(
   p_roll_key text, p_email text, p_position integer,
@@ -234,6 +260,9 @@ declare
   v_company   companies%rowtype;
   v_taken     text;
   v_conflicts jsonb := '[]'::jsonb;
+  v_links     boolean;
+  v_changed   boolean;
+  v_recheck   boolean;
 begin
   perform pg_advisory_xact_lock(7001);
 
@@ -242,9 +271,33 @@ begin
     return jsonb_build_object('ok', false, 'code', 'identity');
   end if;
 
-  select * into v_company from companies where student_id = v_student.id and position = p_position;
+  select * into v_company from companies where student_id = v_student.id and position = p_position and retired_at is null;
   if not found then return jsonb_build_object('ok', false, 'code', 'missing'); end if;
-  if v_company.review_status = 'accepted' then return jsonb_build_object('ok', false, 'code', 'locked'); end if;
+  -- the links of every company can be updated (they expire); changing the company itself in place is not allowed
+  -- once it is accepted (a company is replaced with replace_company instead)
+  if v_company.review_status = 'accepted' and ((p_name_key is not null and p_name_key <> v_company.name_key) or (p_domain_key is not null and p_domain_key <> v_company.domain_key)) then
+    return jsonb_build_object('ok', false, 'code', 'locked');
+  end if;
+  v_links := coalesce(p_domain_link, v_company.domain_link) is distinct from v_company.domain_link
+          or coalesce(p_general_link, v_company.general_link) is distinct from v_company.general_link;
+  v_changed := v_links
+          or coalesce(p_domain, v_company.domain) is distinct from v_company.domain
+          or (p_name_key is not null and p_name_key <> v_company.name_key)
+          or (p_domain_key is not null and p_domain_key <> v_company.domain_key)
+          or (p_name is not null and p_name <> v_company.name)
+          or (p_website is not null and p_website <> v_company.website)
+          or p_extras is not null;
+  -- the mentor checks it again only when the company itself changes, or when the mentor had asked for a fix (to_fix)
+  -- or had not decided yet on an email-only company (pending). A new link for an accepted company keeps it accepted.
+  v_recheck := (p_name_key is not null and p_name_key <> v_company.name_key) or (p_domain_key is not null and p_domain_key <> v_company.domain_key)
+            or (p_name is not null and p_name <> v_company.name) or (p_website is not null and p_website <> v_company.website)
+            or v_company.review_status in ('to_fix', 'pending');
+  if not v_changed then
+    -- nothing changed: the student only confirmed that the company is still open
+    update companies set checked_at = now() where id = v_company.id;
+    insert into company_checks (roll_key, position, company_id, action) values (v_student.roll_key, v_company.position, v_company.id, 'still_open');
+    return jsonb_build_object('ok', true, 'unchanged', true);
+  end if;
 
   if p_name_key is not null and p_name_key <> v_company.name_key then
     v_taken := null;
@@ -273,7 +326,7 @@ begin
             v_company.domain, v_company.domain_link, v_company.general_link, v_company.review_status, v_company.review_note,
             v_company.employee_strength, v_company.package_lpa, v_company.revenue_amount, v_company.revenue_unit, v_company.revenue_currency);
     update companies set
-      mentor_decision   = null,
+      mentor_decision   = case when v_recheck or p_extras is not null then null else mentor_decision end,
       employee_strength = coalesce(p_extras->>'employee_strength', employee_strength),
       package_lpa       = coalesce((p_extras->>'package_lpa')::numeric, package_lpa),
       revenue_amount    = coalesce((p_extras->>'revenue_amount')::numeric, revenue_amount),
@@ -286,9 +339,12 @@ begin
       name_key     = coalesce(p_name_key, name_key),
       website      = coalesce(p_website, website),
       domain_key   = coalesce(p_domain_key, domain_key),
-      review_status = 'resubmitted',
-      fixed_at     = now()
+      review_status = case when v_recheck then 'resubmitted' else review_status end,
+      fixed_at     = now(),
+      links_updated_at = case when v_links then now() else links_updated_at end,
+      checked_at   = now()
     where id = v_company.id;
+    insert into company_checks (roll_key, position, company_id, action) values (v_student.roll_key, v_company.position, v_company.id, case when v_links then 'links' else 'details' end);
   exception when unique_violation then
     return jsonb_build_object('ok', false, 'code', 'race');
   end;
@@ -312,7 +368,7 @@ begin
   if not found or v_student.email = '' or lower(v_student.email) <> lower(p_email) then
     return jsonb_build_object('ok', false, 'code', 'identity');
   end if;
-  select * into v_company from companies where student_id = v_student.id and position = p_position;
+  select * into v_company from companies where student_id = v_student.id and position = p_position and retired_at is null;
   if not found then return jsonb_build_object('ok', false, 'code', 'missing'); end if;
 
   insert into company_history (roll_key, student_name, position, source, name, name_key, website, domain_key, domain, domain_link, general_link, review_status, review_note,
@@ -351,7 +407,7 @@ begin
   perform pg_advisory_xact_lock(7001);
   select * into v_student from students where roll_key = p_roll_key;
   if not found then return jsonb_build_object('ok', false, 'code', 'missing'); end if;
-  select * into v_company from companies where student_id = v_student.id and position = p_position;
+  select * into v_company from companies where student_id = v_student.id and position = p_position and retired_at is null;
   if not found then return jsonb_build_object('ok', false, 'code', 'missing'); end if;
   if p_decision = 'approved' and not (v_company.employee_strength <> '' and v_company.package_lpa is not null
        and v_company.revenue_amount is not null and v_company.revenue_unit <> '' and v_company.revenue_currency <> '') then
@@ -388,9 +444,11 @@ begin
 
   select * into h from company_history where id = p_history_id;
   if not found then return jsonb_build_object('ok', false, 'code', 'missing'); end if;
+  -- a replaced company is kept as it was (with every apply answer); putting it back in place would overwrite the new company
+  if h.source = 'replace' then return jsonb_build_object('ok', false, 'code', 'replaced'); end if;
   select * into v_student from students where roll_key = h.roll_key;
   if not found then return jsonb_build_object('ok', false, 'code', 'missing'); end if;
-  select * into v_company from companies where student_id = v_student.id and position = h.position;
+  select * into v_company from companies where student_id = v_student.id and position = h.position and retired_at is null;
   if not found then return jsonb_build_object('ok', false, 'code', 'missing'); end if;
 
   if h.name_key <> v_company.name_key then
@@ -530,7 +588,7 @@ begin
   select v_batch, c.id, s.roll_key, c.position
     from unnest(p_rolls) with ordinality as r(roll_key, ord)
     join students s on s.roll_key = r.roll_key
-    join companies c on c.student_id = s.id
+    join companies c on c.student_id = s.id and c.retired_at is null
    order by r.ord, c.position;
   get diagnostics v_count = row_count;
   if v_count = 0 then
@@ -555,7 +613,7 @@ begin
   perform pg_advisory_xact_lock(7001);
   if not exists (
     select 1 from companies c join students s on s.id = c.student_id
-     where not exists (select 1 from apply_items i where i.company_id = c.id)
+     where c.retired_at is null and not exists (select 1 from apply_items i where i.company_id = c.id)
   ) then
     return jsonb_build_object('ok', true, 'companies', 0);
   end if;
@@ -564,7 +622,7 @@ begin
   insert into apply_items (batch_id, company_id, student_roll_key, position)
   select v_batch, c.id, s.roll_key, c.position
     from companies c join students s on s.id = c.student_id
-   where not exists (select 1 from apply_items i where i.company_id = c.id)
+   where c.retired_at is null and not exists (select 1 from apply_items i where i.company_id = c.id)
    order by s.roll_key, c.position;
   get diagnostics v_count = row_count;
   return jsonb_build_object('ok', true, 'batch_id', v_batch, 'companies', v_count);
@@ -584,6 +642,9 @@ begin
   if p_link_kind not in ('domain', 'fresher') then return jsonb_build_object('ok', false, 'code', 'link'); end if;
   if not exists (select 1 from apply_items where company_id = p_company_id) then
     return jsonb_build_object('ok', false, 'code', 'missing');   -- only published companies
+  end if;
+  if exists (select 1 from companies where id = p_company_id and retired_at is not null) then
+    return jsonb_build_object('ok', false, 'code', 'missing');   -- a replaced company takes no new clicks
   end if;
   insert into apply_clicks (roll_key, company_id, link_kind) values (p_roll_key, p_company_id, p_link_kind)
   on conflict (roll_key, company_id, link_kind) do update set last_at = now(), clicks = apply_clicks.clicks + 1;
@@ -614,6 +675,7 @@ begin
   if p_response <> 'could_not' then v_reason := ''; end if;
   select batch_id into v_batch from apply_items where company_id = p_company_id order by id limit 1;
   if v_batch is null then return jsonb_build_object('ok', false, 'code', 'missing'); end if;
+  if exists (select 1 from companies where id = p_company_id and retired_at is not null) then return jsonb_build_object('ok', false, 'code', 'missing'); end if;
   select min(first_at) into v_first from apply_clicks where roll_key = p_roll_key and company_id = p_company_id;
   if v_first is null then return jsonb_build_object('ok', false, 'code', 'click_first'); end if;
 
@@ -686,3 +748,91 @@ end;
 $$;
 revoke all on function apply_report_decide(text, text, text, text, jsonb) from public, anon, authenticated;
 grant execute on function apply_report_decide(text, text, text, text, jsonb) to service_role;
+
+-- ---- Keeping the five companies current ----
+-- The student confirms that a company's links still work and it still takes applications.
+create or replace function confirm_company(p_roll_key text, p_email text, p_position integer)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_student students%rowtype;
+  v_company companies%rowtype;
+begin
+  select * into v_student from students where roll_key = p_roll_key;
+  if not found or v_student.email = '' or lower(v_student.email) <> lower(p_email) then
+    return jsonb_build_object('ok', false, 'code', 'identity');
+  end if;
+  select * into v_company from companies where student_id = v_student.id and position = p_position and retired_at is null;
+  if not found then return jsonb_build_object('ok', false, 'code', 'missing'); end if;
+  update companies set checked_at = now() where id = v_company.id;
+  insert into company_checks (roll_key, position, company_id, action) values (v_student.roll_key, v_company.position, v_company.id, 'still_open');
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+-- The student replaces one company (no opening left) with a new one. The old company is retired, not changed, so every
+-- student's apply answers for it stay exactly as they were. The new company needs every field (the app checks them all first),
+-- goes through the same uniqueness checks as a new submission, and waits for the mentor's check.
+create or replace function replace_company(p_roll_key text, p_email text, p_position integer, p_company jsonb)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_student   students%rowtype;
+  v_old       companies%rowtype;
+  v_new       bigint;
+  v_taken     text;
+  v_conflicts jsonb := '[]'::jsonb;
+  v_name_key  text := p_company->>'name_key';
+  v_dom_key   text := p_company->>'domain_key';
+begin
+  perform pg_advisory_xact_lock(7001);
+  select * into v_student from students where roll_key = p_roll_key;
+  if not found or v_student.email = '' or lower(v_student.email) <> lower(p_email) then
+    return jsonb_build_object('ok', false, 'code', 'identity');
+  end if;
+  select * into v_old from companies where student_id = v_student.id and position = p_position and retired_at is null;
+  if not found then return jsonb_build_object('ok', false, 'code', 'missing'); end if;
+  if coalesce(p_company->>'name', '') = '' or coalesce(v_name_key, '') = '' or coalesce(p_company->>'website', '') = '' or coalesce(v_dom_key, '') = ''
+     or coalesce(p_company->>'domain', '') = '' or (coalesce(p_company->>'domain_link', '') = '' and coalesce(p_company->>'general_link', '') = '')
+     or coalesce(p_company->>'employee_strength', '') = '' or p_company->>'package_lpa' is null or p_company->>'revenue_amount' is null
+     or coalesce(p_company->>'revenue_unit', '') = '' or coalesce(p_company->>'revenue_currency', '') = '' then
+    return jsonb_build_object('ok', false, 'code', 'incomplete');
+  end if;
+
+  -- taken by any company (a retired one too) or on the college list?
+  select name into v_taken from companies where name_key = v_name_key or domain_key = v_name_key limit 1;
+  if v_taken is null then select name into v_taken from reserved_companies where name_key = v_name_key limit 1; end if;
+  if v_taken is not null then v_conflicts := v_conflicts || jsonb_build_array(jsonb_build_object('field', 'name', 'taken', v_taken)); end if;
+  v_taken := null;
+  select name into v_taken from companies where domain_key = v_dom_key or name_key = v_dom_key limit 1;
+  if v_taken is null then select name into v_taken from reserved_companies where name_key = v_dom_key limit 1; end if;
+  if v_taken is not null then v_conflicts := v_conflicts || jsonb_build_array(jsonb_build_object('field', 'website', 'taken', v_taken)); end if;
+  if jsonb_array_length(v_conflicts) > 0 then return jsonb_build_object('ok', false, 'code', 'conflict', 'conflicts', v_conflicts); end if;
+
+  begin
+    insert into company_history (roll_key, student_name, position, source, name, name_key, website, domain_key, domain, domain_link, general_link, review_status, review_note,
+                                 employee_strength, package_lpa, revenue_amount, revenue_unit, revenue_currency)
+    values (v_student.roll_key, v_student.name, v_old.position, 'replace', v_old.name, v_old.name_key, v_old.website, v_old.domain_key,
+            v_old.domain, v_old.domain_link, v_old.general_link, v_old.review_status, v_old.review_note,
+            v_old.employee_strength, v_old.package_lpa, v_old.revenue_amount, v_old.revenue_unit, v_old.revenue_currency);
+    update companies set retired_at = now() where id = v_old.id;
+    insert into companies (student_id, position, name, name_key, website, domain_key, domain, domain_link, general_link,
+                           employee_strength, package_lpa, revenue_amount, revenue_unit, revenue_currency,
+                           review_status, review_note, checked_at, links_updated_at, replaced_from)
+    values (v_student.id, v_old.position, p_company->>'name', v_name_key, p_company->>'website', v_dom_key, p_company->>'domain',
+            coalesce(p_company->>'domain_link', ''), coalesce(p_company->>'general_link', ''),
+            p_company->>'employee_strength', (p_company->>'package_lpa')::numeric, (p_company->>'revenue_amount')::numeric,
+            p_company->>'revenue_unit', p_company->>'revenue_currency',
+            'new', '', now(), now(), v_old.id)
+    returning id into v_new;
+    insert into company_checks (roll_key, position, company_id, action) values (v_student.roll_key, v_old.position, v_new, 'replaced');
+  exception when unique_violation then
+    return jsonb_build_object('ok', false, 'code', 'race');
+  end;
+  return jsonb_build_object('ok', true, 'company_id', v_new, 'retired_id', v_old.id);
+end;
+$$;
+revoke all on function confirm_company(text, text, integer) from public, anon, authenticated;
+grant execute on function confirm_company(text, text, integer) to service_role;
+revoke all on function replace_company(text, text, integer, jsonb) from public, anon, authenticated;
+grant execute on function replace_company(text, text, integer, jsonb) to service_role;

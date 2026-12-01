@@ -255,6 +255,8 @@
     row('Employee strength', function (d) { if (c.employee_strength) d.textContent = c.employee_strength; else el('span', { className: 'missing', textContent: 'not filled' }, d); });
     row('Fresher package', function (d) { if (c.package_lpa != null) d.textContent = c.package_lpa + ' LPA'; else el('span', { className: 'missing', textContent: 'not filled' }, d); });
     row('Yearly revenue', function (d) { if (c.revenue_amount != null && c.revenue_unit) d.textContent = c.revenue_amount + ' ' + c.revenue_unit + ' ' + c.revenue_currency; else el('span', { className: 'missing', textContent: 'not filled' }, d); });
+    if (c.replaced_from) row('Note', function (d) { d.textContent = 'New company: the student added it in place of an earlier one' + (c.checked_at ? ' on ' + new Date(c.checked_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '') + '.'; });
+    else if (c.links_updated_at) row('Note', function (d) { d.textContent = 'The student updated the links on ' + new Date(c.links_updated_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) + '.'; });
     if (c.mentor_decision === 'not_approved' && c.mentor_note) row('Reason given', function (d) { d.textContent = c.mentor_note; });
 
     var btns = el('div', { className: 'btns' }, box);
@@ -432,7 +434,7 @@
     d.rows.forEach(function (r, i) {
       var tr = el('tr', {}, tb);
       el('td', { textContent: i + 1 }, tr);
-      var c = el('td', {}, tr); c.appendChild(document.createTextNode(r.name)); el('div', { className: 'role', textContent: r.domain || r.group }, c);
+      var c = el('td', {}, tr); c.appendChild(document.createTextNode(r.name + (r.replaced ? ' (replaced by the student)' : ''))); el('div', { className: 'role', textContent: r.domain || r.group }, c);
       var rc = el('td', {}, tr); el('span', { className: 'resp ' + (r.response || 'none'), textContent: RLABEL[r.response] }, rc);
       if (r.response === 'could_not') el('div', { className: 'why', textContent: (RREASON[r.reason] || r.reason) + (r.note ? ': ' + r.note : '') }, rc);
       var o = el('td', { className: 't', textContent: when(r.first_opened) }, tr);

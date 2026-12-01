@@ -152,6 +152,7 @@ module.exports = async (req, res) => {
         return send(res, 409, { ok: false, message: `Cannot restore: ${why}, which is taken now.` });
       }
       if (outcome.code === 'missing') return send(res, 404, { ok: false, message: 'That student or company no longer exists.' });
+      if (outcome.code === 'replaced') return send(res, 409, { ok: false, message: 'This company was replaced by the student. It is kept as it was, with every apply answer, and cannot be put back in place of the new one.' });
       return send(res, 409, { ok: false, message: 'Someone just took that name or website. Try again.' });
     }
 
@@ -273,6 +274,27 @@ module.exports = async (req, res) => {
         .flatMap((s) => s.companies.map((c) => [c.name, c.website, c.domain || '', s.name, s.roll_no]))
         .sort((x, y) => x[0].localeCompare(y[0]))
         .forEach((r) => flat.addRow(r.map(defuse)));
+
+      // Sheet 3: has each student checked their five companies (still open, links updated or replaced)?
+      const checks = await db.companyChecks().catch(() => []);
+      const byRoll = new Map();
+      for (const x of checks) { if (!byRoll.has(x.roll_key)) byRoll.set(x.roll_key, []); byRoll.get(x.roll_key).push(x); }
+      const upd = book.addWorksheet('Company updates', { views: [{ state: 'frozen', ySplit: 1 }] });
+      upd.columns = [16, 26, 14, 12, 14, 14, 20, 22].map((width) => ({ width }));
+      const uh = upd.addRow(['RTU Roll No', 'Student', 'Checked (of 5)', 'Still open', 'Links updated', 'Replaced', 'Last check', 'Status']);
+      uh.eachCell((cell) => { cell.font = { bold: true, color: { argb: 'FFFFFFFF' } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A5F' } }; cell.border = border; });
+      for (const s of students) {
+        const mine = byRoll.get(s.roll_key) || [];
+        const checked = s.companies.filter((c) => c.checked_at).length;
+        const count = (a) => mine.filter((x) => x.action === a).length;
+        const last = mine.map((x) => x.at).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
+        const lastText = last ? new Date(last).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+        const status = checked >= s.companies.length ? 'All checked' : checked ? 'In progress' : 'Not started';
+        const row = upd.addRow([s.roll_no, defuse(s.name), checked, count('still_open'), count('links'), count('replaced'), lastText, status]);
+        row.eachCell({ includeEmpty: true }, (cell) => { cell.border = border; });
+        row.getCell(8).font = { bold: true, color: { argb: status === 'All checked' ? 'FF2F6B3F' : status === 'Not started' ? 'FFA63228' : 'FF7A5A14' } };
+      }
+      upd.autoFilter = { from: 'A1', to: 'H1' };
 
       const buffer = await book.xlsx.writeBuffer();
       res.statusCode = 200;

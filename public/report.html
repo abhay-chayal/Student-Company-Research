@@ -193,7 +193,7 @@
       var tr = el('tr', {}, tbody);
       el('td', { className: 'n', textContent: i + 1 }, tr);
       var c = el('td', {}, tr);
-      el('div', { className: 'cname', textContent: r.name }, c);
+      el('div', { className: 'cname', textContent: r.name + (r.replaced ? ' (replaced)' : '') }, c);
       el('div', { className: 'crole', textContent: r.domain || r.group }, c);
       var res = el('td', { className: 'res' }, tr);
       el('span', { className: 'badge b-' + (r.response || 'opened'), textContent: LABEL[r.response] }, res);
@@ -232,7 +232,7 @@
     var tb = el('tbody', {}, t);
     R.rows.forEach(function (r, i) {
       var tr = el('tr', {}, tb);
-      [i + 1, r.name, shortRole(r), SHORT_LABEL[r.response], r.response === 'could_not' ? (SHORT_REASON[r.reason] || r.reason) : '', short(r.first_opened), r.response ? short(r.first_answered) : '-']
+      [i + 1, r.name + (r.replaced ? ' (replaced)' : ''), shortRole(r), SHORT_LABEL[r.response], r.response === 'could_not' ? (SHORT_REASON[r.reason] || r.reason) : '', short(r.first_opened), r.response ? short(r.first_answered) : '-']
         .forEach(function (v, k) { el('td', { textContent: v, className: k > 4 ? 't' : '' }, tr); });
     });
     var sg = el('div', { className: 'sign' }, sh);

@@ -60,7 +60,7 @@ module.exports = async (req, res) => {
       // every company of the CS, IT and AI & DS students is always listed: whatever is not published yet is published now (a no-op when nothing is new)
       try { await publishAll(db, { source: 'auto' }); } catch (e) { console.error('publishAll failed (is apply_publish_all in the database?)', e.message); }
       const seen = new Set(), companies = [];
-      for (const b of await db.applyBatches(400)) {
+      for (const b of await db.applyBatches(100000)) {
         for (const c of b.companies) {
           if (seen.has(c.company_id)) continue;
           seen.add(c.company_id);

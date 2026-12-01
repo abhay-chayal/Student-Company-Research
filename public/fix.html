@@ -3,29 +3,50 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fix your companies</title>
+<title>Update your companies</title>
 <link rel="stylesheet" href="/style.css">
 <style>
   main.wrap { padding-bottom:60px; }
   .lead { color:var(--muted); margin:0 0 18px; }
   .note { font-size:.88rem; background:var(--tint); border:1px solid var(--line); border-radius:8px; padding:8px 12px; margin:0 0 12px; color:var(--ink); }
   .note.bad { background:var(--badbg); border-color:#efc9c1; color:var(--bad); }
-  .locked { color:var(--ok); font-weight:600; font-size:.92rem; padding-bottom:14px; }
+  .progress { background:var(--paper); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin:0 0 16px; }
+  .progress b { color:var(--navy); }
+  .pbar { height:8px; background:#ece7da; border-radius:99px; overflow:hidden; margin-top:10px; }
+  .pbar i { display:block; height:100%; background:var(--ok); transition:width .3s; }
   button.go { width:auto; height:42px; padding:0 22px; }
-  button.save { margin:4px 0 14px; }
-  .actions { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:4px 0 14px; }
+  .actions button.go.plain { margin-left:0; }
   .saved { color:var(--ok); font-weight:600; font-size:.9rem; }
+  .saved.bad { color:var(--bad); }
   .badge.fix { background:var(--badbg); color:var(--bad); border-color:#efc9c1; }
   .badge.wait { background:var(--warnbg); color:var(--warn); border-color:#e7d9ae; }
   .badge.sent { background:#e6eefb; color:#1f4fa8; border-color:#c9d9f3; }
+  .badge + .badge { margin-left:0; }
+  .kv { display:grid; grid-template-columns:150px 1fr; gap:6px 12px; font-size:.9rem; margin:0 0 14px; }
+  .kv dt { color:var(--muted); } .kv dd { margin:0; overflow-wrap:anywhere; }
+  .kv a { color:var(--navy2); }
+  .choices { display:flex; gap:8px; flex-wrap:wrap; margin:0 0 6px; }
+  .choices button { height:40px; padding:0 16px; border-radius:99px; font:600 .86rem "Segoe UI",system-ui,sans-serif; cursor:pointer; border:1px solid var(--line2); background:var(--paper); color:var(--navy); }
+  .choices button:hover:not(:disabled) { background:var(--tint); }
+  .choices button.open { background:var(--ok); border-color:var(--ok); color:#fff; }
+  .choices button.open:hover:not(:disabled) { background:#27583a; }
+  .choices button.on { background:var(--navy); border-color:var(--navy); color:#fffaf0; }
+  .choices button.rep.on { background:var(--bad); border-color:var(--bad); }
+  .choices button:disabled { opacity:.6; cursor:wait; }
+  .panel { border-top:1px solid var(--line); padding-top:14px; margin-top:10px; }
+  .panel h3 { margin:0 0 4px; font-size:1rem; color:var(--navy); }
+  .panel .hint { font-size:.86rem; color:var(--muted); margin:0 0 14px; }
+  .warnbox { font-size:.86rem; background:var(--warnbg); color:var(--warn); border:1px solid #e7d9ae; border-radius:8px; padding:8px 12px; margin:0 0 14px; }
+  @media (max-width:640px) { .kv { grid-template-columns:1fr; gap:2px; } .kv dd { margin-bottom:6px; } }
 </style>
 </head>
 <body>
 <header class="hero">
   <div class="wrap">
     <div class="eyebrow">Foundation Course &nbsp;&middot;&nbsp; FEC-28</div>
-    <h1>Fix your companies</h1>
-    <p>Your five companies stay reserved for you. Fill in the three details for every company, and correct the links of the ones that are not accepted yet.</p>
+    <h1>Update your companies</h1>
+    <p>Job links expire and openings close. Check each of your five companies: confirm it is still open, update its links, or replace it with a new company.</p>
   </div>
 </header>
 
@@ -40,80 +61,101 @@
     <div class="msg bad" id="loginMsg"></div>
     <div class="hp" aria-hidden="true"><label>Leave empty <input type="text" id="hp" tabindex="-1" autocomplete="off"></label></div>
     <div class="actions"><button class="go" id="find" type="button">Find my companies</button></div>
-    <div style="height:14px"></div>
   </section>
 
   <section id="results" hidden>
-    <p class="note" id="greeting"></p>
+    <div class="progress" id="progress"></div>
     <div id="cards"></div>
-    <p class="lead"><strong>Link of the specific job or HR email:</strong> the link of one job (not the home page, careers page or a search page), or an email. <strong>Fresher hiring link or email:</strong> the link of one specific job where freshers can apply, or an email. A careers page, home page or search page may not be approved in either field. You can fill either one or both.</p>
-    <p class="lead"><strong>Three details are compulsory for all five companies:</strong> the employee strength, the package offered to freshers (in LPA) and the yearly revenue of the company. Give a figure for each. Accepted companies are locked for links, but you can still fill these three details.</p>
+    <p class="lead"><strong>Still open:</strong> the links work and the company still takes applications. <strong>Update links:</strong> the job link expired or the job is filled; give the link of another open role at the same company, or an HR email. <strong>Replace company:</strong> the company has no opening left; add a new company with every detail. The new link is on the apply page at once. A new company is checked by your mentor.</p>
+    <p class="lead"><strong>Link of the specific job or HR email:</strong> the link of one job (not the home page, careers page or a search page), or an email. <strong>Fresher hiring link or email:</strong> the link of one specific job where freshers can apply, or an email. You can fill either one or both.</p>
   </section>
 </main>
 
 <script>
 (function () {
   var $ = function (s, r) { return (r || document).querySelector(s); };
-  var cfg = null, session = { roll: '', email: '' };
+  var cfg = null, session = { roll: '', email: '', name: '' }, DATA = null;
+  var OPTS = { strength: [], units: [], currencies: [] };
+  var cfgReady = fetch('/api/config').then(function (r) { return r.json(); }).then(function (c) { cfg = c; }).catch(function () {});
 
-  fetch('/api/config').then(function (r) { return r.json(); }).then(function (c) { cfg = c; }).catch(function () {});
-
+  function el(tag, props, parent) { var e = document.createElement(tag); Object.keys(props || {}).forEach(function (k) { e[k] = props[k]; }); if (parent) parent.appendChild(e); return e; }
   function post(body) {
     body.roll = session.roll; body.email = session.email; body.hp = $('#hp').value;
     return fetch('/api/fix', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (d) { return { status: r.status, data: d }; }); });
   }
+  function when(iso) { return iso ? new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; }
+  function load(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
 
-  $('#find').onclick = function () {
-    $('#loginMsg').textContent = '';
-    session.roll = $('#roll').value; session.email = $('#email').value;
-    post({ action: 'lookup' }).then(function (res) {
-      if (res.status !== 200) { $('#loginMsg').textContent = res.data.error || 'Could not find your companies.'; return; }
-      show(res.data);
-    }).catch(function () { $('#loginMsg').textContent = 'Could not reach the server. Check your internet and try again.'; });
-  };
-  ['roll', 'email'].forEach(function (id) { $('#' + id).addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#find').click(); }); });
-
-  var BADGE = {
-    accepted: ['Accepted', 'done'], to_fix: ['To fix', 'fix'], pending: ['Waiting', 'wait'], resubmitted: ['Corrected', 'sent'], new: ['Open', '']
-  };
-
-  function el(tag, props, parent) { var e = document.createElement(tag); Object.keys(props || {}).forEach(function (k) { e[k] = props[k]; }); if (parent) parent.appendChild(e); return e; }
-
-  var OPTS = { strength: [], units: [], currencies: [] };
-  var filled = {}; // position -> true once the three details of that company are complete
-
-  function updateGreeting(name) {
-    var n = Object.keys(filled).filter(function (k) { return filled[k]; }).length;
-    $('#greeting').textContent = 'Hello ' + name + '. Details filled for ' + n + ' of 5 companies. Accepted companies are locked, but their three details stay open.';
+  // ---- login (the apply page's login is reused when it is there) ----
+  function lookup() {
+    return post({ action: 'lookup' }).then(function (res) {
+      if (res.status !== 200) { $('#loginBox').hidden = false; $('#results').hidden = true; $('#loginMsg').textContent = res.data.error || 'Could not find your companies.'; return; }
+      return cfgReady.then(function () { show(res.data); });
+    }).catch(function () { $('#loginBox').hidden = false; $('#loginMsg').textContent = 'Could not reach the server. Check your internet and try again.'; });
   }
+  $('#find').onclick = function () { $('#loginMsg').textContent = ''; session.roll = $('#roll').value; session.email = $('#email').value; lookup(); };
+  ['roll', 'email'].forEach(function (id) { $('#' + id).addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#find').click(); }); });
+  if (load('applyRoll') && load('applyEmail')) { session.roll = load('applyRoll'); session.email = load('applyEmail'); $('#roll').value = session.roll; $('#email').value = session.email; $('#loginBox').hidden = true; lookup(); }
+
+  var BADGE = { accepted: ['Accepted', 'done'], to_fix: ['To fix', 'fix'], pending: ['Waiting', 'wait'], resubmitted: ['Sent for re-check', 'sent'], new: ['Waiting for mentor', ''] };
 
   function show(data) {
-    OPTS = data.options || OPTS;
+    DATA = data; OPTS = data.options || OPTS; session.name = data.name;
     $('#loginBox').hidden = true; $('#results').hidden = false;
+    drawProgress();
     var box = $('#cards'); box.textContent = '';
-    filled = {};
-    data.companies.forEach(function (c) { filled[c.position] = !!c.details_complete; });
-    updateGreeting(data.name);
-    session.name = data.name;
     data.companies.forEach(function (c) { card(box, c); });
   }
+  function drawProgress() {
+    var n = DATA.companies.filter(function (c) { return c.checked_at; }).length;
+    var p = $('#progress'); p.textContent = '';
+    p.appendChild(document.createTextNode('Hello ' + session.name + '. You have checked '));
+    el('b', { textContent: n + ' of ' + DATA.companies.length }, p);
+    p.appendChild(document.createTextNode(n === DATA.companies.length ? ' companies. All done.' : ' companies. Check every company.'));
+    if (DATA.closes_at) el('div', { className: 'hint', style: 'font-size:.86rem;color:var(--muted);margin-top:4px', textContent: 'Updates close on ' + when(DATA.closes_at) + '.' }, p);
+    el('i', { style: 'width:' + Math.round(100 * n / DATA.companies.length) + '%' }, el('div', { className: 'pbar' }, p));
+  }
 
+  // ---- pieces of a form ----
+  function domainPicker(grid, value) {
+    var fDom = el('div', { className: 'field' }, grid);
+    el('label', { textContent: 'Domain (the role you would apply for)' }, fDom);
+    var sel = el('select', {}, fDom);
+    el('option', { value: '', textContent: 'Choose a domain...' }, sel);
+    var inList = false;
+    if (cfg) {
+      cfg.groups.forEach(function (g) { var og = el('optgroup', { label: g.group }, sel); g.items.forEach(function (d) { el('option', { value: d, textContent: d }, og); if (d === value) inList = true; }); });
+      var og2 = el('optgroup', { label: 'Not listed / not role based' }, sel);
+      el('option', { value: '__general__', textContent: cfg.general }, og2);
+      el('option', { value: '__other__', textContent: 'Other (type your own)' }, og2);
+    }
+    var domMsg = el('div', { className: 'msg' }, fDom);
+    var fOth = el('div', { className: 'field' }, grid); el('label', { textContent: 'Type your domain' }, fOth);
+    var other = el('input', { type: 'text', maxLength: 60 }, fOth); var othMsg = el('div', { className: 'msg' }, fOth);
+    if (cfg && value === cfg.general) sel.value = '__general__';
+    else if (inList) sel.value = value;
+    else if (value) { sel.value = '__other__'; other.value = value; }
+    return { sel: sel, other: other, fOth: fOth, domMsg: domMsg, othMsg: othMsg };
+  }
+  function textField(grid, label, value, full, placeholder) {
+    var f = el('div', { className: 'field' + (full ? ' full' : '') }, grid);
+    el('label', { textContent: label }, f);
+    var input = el('input', { type: 'text', maxLength: 300, value: value || '', placeholder: placeholder || '' }, f);
+    return { input: input, msg: el('div', { className: 'msg' }, f) };
+  }
   // The three compulsory details of one company: employee strength, fresher package, revenue.
   function detailsBlock(parent, c) {
     el('div', { className: 'sub-h', textContent: 'Company details (compulsory)' }, parent);
     var grid = el('div', { className: 'grid' }, parent);
     function option(sel, text, value) { el('option', { value: value == null ? text : value, textContent: text }, sel); }
-
     var f1 = el('div', { className: 'field' }, grid); el('label', { textContent: 'Employee strength (number of employees)' }, f1);
     var str = el('select', {}, f1); option(str, 'Choose a range...', '');
     OPTS.strength.forEach(function (v) { option(str, v); });
     str.value = c.employee_strength || ''; var m1 = el('div', { className: 'msg' }, f1);
-
     var f2 = el('div', { className: 'field' }, grid); el('label', { textContent: 'Fresher package (in LPA)' }, f2);
     var pkg = el('input', { type: 'text', maxLength: 8, placeholder: 'e.g. 6.5' }, f2); pkg.inputMode = 'decimal';
     pkg.value = c.package_lpa == null ? '' : String(c.package_lpa); var m2 = el('div', { className: 'msg' }, f2);
-
     var f3 = el('div', { className: 'field full' }, grid); el('label', { textContent: 'Yearly revenue of the company (latest year)' }, f3);
     var row = el('div', { className: 'revrow' }, f3);
     var rev = el('input', { type: 'text', maxLength: 14, placeholder: 'e.g. 250' }, row); rev.inputMode = 'decimal';
@@ -121,11 +163,8 @@
     var unit = el('select', {}, row); option(unit, 'Unit', ''); OPTS.units.forEach(function (v) { option(unit, v); }); unit.value = c.revenue_unit || '';
     var cur = el('select', {}, row); option(cur, 'Currency', ''); OPTS.currencies.forEach(function (v) { option(cur, v); }); cur.value = c.revenue_currency || '';
     var m3 = el('div', { className: 'msg' }, f3);
-
     return {
-      inputs: [str, pkg, rev, unit, cur],
       values: function () { return { strength: str.value, packageLpa: pkg.value, revenueAmount: rev.value, revenueUnit: unit.value, revenueCurrency: cur.value }; },
-      complete: function () { var v = this.values(); return !!(v.strength && v.packageLpa.trim() && v.revenueAmount.trim() && v.revenueUnit && v.revenueCurrency); },
       paint: function (errors) {
         [[m1, 'strength', str], [m2, 'pkg', pkg], [m3, 'revenue', rev]].forEach(function (x) {
           var e = errors && errors[x[1]];
@@ -134,13 +173,43 @@
       },
     };
   }
-
-  function setDetailsBadge(wrap, done) {
-    var b = wrap.querySelector('.badge.details');
-    if (!b) { b = document.createElement('span'); b.className = 'badge details'; wrap.querySelector('h2').appendChild(b); }
-    b.className = 'badge details ' + (done ? 'done' : 'need'); b.textContent = done ? 'Details filled' : 'Details needed';
+  // one form: domain, links, the three details (and for a new company: name and website)
+  function form(parent, c, isNew) {
+    var grid = el('div', { className: 'grid' }, parent), f = {};
+    if (isNew) {
+      f.name = textField(grid, 'Company name', '', false, 'e.g. Infosys');
+      f.website = textField(grid, 'Company website (official)', '', false, 'e.g. infosys.com');
+    }
+    f.dom = domainPicker(grid, isNew ? '' : c.domain);
+    f.dl = textField(grid, 'Link of the specific job, or HR email', isNew ? '' : c.domain_link, true, 'Link of the specific job, or HR email');
+    f.gl = textField(grid, 'Fresher hiring link or email (optional if you filled the field above)', isNew ? '' : c.general_link, true, 'Link of a specific job, or HR email');
+    f.details = detailsBlock(parent, isNew ? {} : c);
+    function sync() {
+      f.dom.fOth.hidden = f.dom.sel.value !== '__other__';
+      var general = f.dom.sel.value === '__general__';
+      f.dl.input.disabled = general; if (general) f.dl.input.value = '';
+    }
+    f.dom.sel.addEventListener('change', sync); sync();
+    f.values = function () {
+      var o = { position: c.position, domain: f.dom.sel.value, domainOther: f.dom.other.value, domainLink: f.dl.input.value, generalLink: f.gl.input.value };
+      if (isNew) { o.name = f.name.input.value; o.website = f.website.input.value; }
+      return Object.assign(o, f.details.values());
+    };
+    f.paint = function (errors, warnings) {
+      var map = { domain: [f.dom.domMsg, f.dom.sel], other: [f.dom.othMsg, f.dom.other], dlink: [f.dl.msg, f.dl.input], glink: [f.gl.msg, f.gl.input] };
+      if (isNew) { map.name = [f.name.msg, f.name.input]; map.website = [f.website.msg, f.website.input]; }
+      Object.keys(map).forEach(function (k) {
+        var bad = errors && errors[k], w = !bad && warnings && warnings[k];
+        map[k][0].className = 'msg ' + (bad ? 'bad' : w ? 'warn' : '');
+        map[k][0].textContent = bad || (w ? w + ' You can still save it. It will be checked again.' : '');
+        map[k][1].classList.toggle('bad', !!bad); map[k][1].classList.toggle('warn', !!w);
+      });
+      f.details.paint(errors);
+    };
+    return f;
   }
 
+  // ---- one company ----
   function card(box, c) {
     var st = BADGE[c.review_status] || BADGE.new;
     var wrap = el('div', { className: 'card' }, box);
@@ -148,132 +217,119 @@
     el('span', { className: 'num', textContent: c.position }, h);
     h.appendChild(document.createTextNode(' ' + c.name));
     el('span', { className: 'badge ' + st[1], textContent: st[0] }, h);
+    el('span', { className: 'badge ' + (c.checked_at ? 'done' : 'need'), textContent: c.checked_at ? 'Checked ' + when(c.checked_at).replace(/, \d.*$/, '') : 'Not checked yet' }, h);
+    if (c.review_status !== 'accepted' && c.review_note) el('div', { className: 'note bad', textContent: c.review_note }, wrap);
 
-    setDetailsBadge(wrap, !!c.details_complete);
-    if (c.review_status === 'accepted') {
-      el('div', { className: 'locked', textContent: 'Accepted. The links are locked.' }, wrap);
-      var blockA = detailsBlock(wrap, c);
-      var actionsA = el('div', { className: 'actions' }, wrap);
-      var saveA = el('button', { className: 'go save', type: 'button', textContent: 'Save details' }, actionsA);
-      var savedA = el('span', { className: 'saved' }, actionsA);
-      el('div', { style: 'height:10px' }, wrap);
-      saveA.onclick = function () {
-        saveA.disabled = true; savedA.textContent = 'Saving...';
-        post({ action: 'details', company: Object.assign({ position: c.position }, blockA.values()) }).then(function (res) {
-          saveA.disabled = false;
-          if (res.data.ok) { blockA.paint(null); savedA.textContent = 'Saved.'; filled[c.position] = true; setDetailsBadge(wrap, true); updateGreeting(session.name); return; }
-          savedA.textContent = '';
-          if (res.data.errors) blockA.paint(res.data.errors); else savedA.textContent = res.data.message || res.data.error || 'Could not save.';
-        }).catch(function () { saveA.disabled = false; savedA.textContent = 'Could not reach the server.'; });
-      };
-      return;
+    var dl = el('dl', { className: 'kv' }, wrap);
+    function row(label, value, link) {
+      el('dt', { textContent: label }, dl); var dd = el('dd', {}, dl);
+      if (!value) { dd.textContent = '-'; return; }
+      if (link && /^https?:\/\//i.test(value)) el('a', { href: value, target: '_blank', rel: 'noopener noreferrer', textContent: value }, dd);
+      else dd.textContent = value;
     }
-    if (c.review_note) el('div', { className: 'note bad', textContent: c.review_note }, wrap);
+    row('Website', c.website); row('Domain', c.domain); row('Job link or HR email', c.domain_link, true); row('Fresher hiring link', c.general_link, true);
+    if (c.replaced_from) row('Added', 'In place of an earlier company');
+    else if (c.links_updated_at) row('Links updated', when(c.links_updated_at));
 
-    var fields = {}, grid = el('div', { className: 'grid' }, wrap);
-    function field(key, label, parent, full) {
-      var f = el('div', { className: 'field' + (full ? ' full' : '') }, parent || grid);
-      el('label', { textContent: label }, f);
-      var input = el('input', { type: 'text', maxLength: 300 }, f);
-      var msg = el('div', { className: 'msg' }, f);
-      fields[key] = { input: input, msg: msg, wrap: f };
-      return input;
+    var choices = el('div', { className: 'choices' }, wrap);
+    var bOpen = el('button', { className: 'open', type: 'button', textContent: 'Still open' }, choices);
+    var bUpd = el('button', { type: 'button', textContent: 'Update links' }, choices);
+    var bRep = el('button', { className: 'rep', type: 'button', textContent: 'Replace company' }, choices);
+    var msg = el('div', { className: 'saved', style: 'min-height:1.3em;margin:4px 0 10px' }, wrap);
+    var panel = el('div', {}, wrap);
+    function say(text, bad) { msg.className = 'saved' + (bad ? ' bad' : ''); msg.textContent = text; }
+    function openPanel(which) {
+      panel.textContent = ''; bUpd.classList.toggle('on', which === 'upd'); bRep.classList.toggle('on', which === 'rep'); say('');
+      if (which === 'upd') updatePanel(panel, c, say);
+      if (which === 'rep') replacePanel(panel, c, say);
     }
-    if (c.editable && c.editable.identity) {
-      field('name', 'Company name').value = c.name;
-      field('website', 'Company website (official)').value = c.website;
-    }
-
-    // domain
-    var fDom = el('div', { className: 'field' }, grid);
-    el('label', { textContent: 'Domain (the role you would apply for)' }, fDom);
-    var sel = el('select', {}, fDom);
-    el('option', { value: '', textContent: 'Choose a domain...' }, sel);
-    if (cfg) {
-      cfg.groups.forEach(function (g) { var og = el('optgroup', { label: g.group }, sel); g.items.forEach(function (d) { el('option', { value: d, textContent: d }, og); }); });
-      var og2 = el('optgroup', { label: 'Not listed / not role based' }, sel);
-      el('option', { value: '__general__', textContent: cfg.general }, og2);
-      el('option', { value: '__other__', textContent: 'Other (type your own)' }, og2);
-    }
-    var domMsg = el('div', { className: 'msg' }, fDom);
-    var fOth = el('div', { className: 'field' }, grid); el('label', { textContent: 'Type your domain' }, fOth);
-    var other = el('input', { type: 'text', maxLength: 60 }, fOth); var othMsg = el('div', { className: 'msg' }, fOth);
-    var dl = field('dl', 'Link of the specific job, or HR email', null, true);
-    var gl = field('gl', 'Fresher hiring link or email (optional if you filled the field above)', null, true);
-    dl.value = c.domain_link || ''; gl.value = c.general_link || '';
-    dl.placeholder = 'Link of the specific job, or HR email'; gl.placeholder = 'Link of a specific job, or HR email';
-
-    // pre-fill the domain
-    var inList = false;
-    if (cfg) cfg.groups.forEach(function (g) { if (g.items.indexOf(c.domain) !== -1) inList = true; });
-    if (cfg && c.domain === cfg.general) sel.value = '__general__';
-    else if (inList) sel.value = c.domain;
-    else if (c.domain) { sel.value = '__other__'; other.value = c.domain; }
-
-    function sync() {
-      fOth.hidden = sel.value !== '__other__';
-      var general = sel.value === '__general__';
-      fields.dl.input.disabled = general;
-      if (general) fields.dl.input.value = '';
-    }
-    sel.onchange = function () { sync(); schedule(); }; sync();
-
-    var block = detailsBlock(wrap, c);
-    var actions = el('div', { className: 'actions' }, wrap);
-    var save = el('button', { className: 'go save', type: 'button', textContent: 'Save this company' }, actions);
-    var saveD = el('button', { className: 'go save plain', type: 'button', textContent: 'Save details only' }, actions);
-    var saved = el('span', { className: 'saved' }, actions);
-    el('div', { style: 'height:10px' }, wrap);
-    // the three details can be saved on their own, without fixing the links first
-    saveD.onclick = function () {
-      saveD.disabled = true; saved.textContent = 'Saving...';
-      post({ action: 'details', company: Object.assign({ position: c.position }, block.values()) }).then(function (res) {
-        saveD.disabled = false;
-        if (res.data.ok) { block.paint(null); saved.textContent = 'Details saved.'; filled[c.position] = true; setDetailsBadge(wrap, true); updateGreeting(session.name); return; }
-        saved.textContent = '';
-        if (res.data.errors) block.paint(res.data.errors); else saved.textContent = res.data.message || res.data.error || 'Could not save.';
-      }).catch(function () { saveD.disabled = false; saved.textContent = 'Could not reach the server.'; });
+    bOpen.onclick = function () {
+      bOpen.disabled = true; say('Saving...');
+      post({ action: 'confirm', company: { position: c.position } }).then(function (res) {
+        bOpen.disabled = false;
+        if (!res.data.ok) { say(res.data.message || res.data.error || 'Could not save.', true); return; }
+        c.checked_at = res.data.checked_at; refreshCard(wrap, c); say('Recorded: the company is still open.');
+      }).catch(function () { bOpen.disabled = false; say('Could not reach the server.', true); });
     };
+    bUpd.onclick = function () { openPanel(bUpd.classList.contains('on') ? '' : 'upd'); };
+    bRep.onclick = function () { openPanel(bRep.classList.contains('on') ? '' : 'rep'); };
+    el('div', { style: 'height:6px' }, wrap);
+  }
+  function refreshCard(wrap, c) {
+    var b = wrap.querySelectorAll('h2 .badge')[1];
+    b.className = 'badge done'; b.textContent = 'Checked ' + when(c.checked_at).replace(/, \d.*$/, '');
+    drawProgress();
+  }
 
-    function company() {
-      var o = { position: c.position, domain: sel.value, domainOther: other.value, domainLink: fields.dl.input.value, generalLink: fields.gl.input.value };
-      if (fields.name) { o.name = fields.name.input.value; o.website = fields.website.input.value; }
-      return Object.assign(o, block.values());
-    }
-    function paint(errors, warnings) {
-      var map = { domain: domMsg, other: othMsg, dlink: fields.dl.msg, glink: fields.gl.msg };
-      if (fields.name) { map.name = fields.name.msg; map.website = fields.website.msg; }
-      var warn = function (k) { return !(errors && errors[k]) && warnings && warnings[k]; };
-      Object.keys(map).forEach(function (k) {
-        var bad = errors && errors[k], w = warn(k);
-        map[k].className = 'msg ' + (bad ? 'bad' : w ? 'warn' : '');
-        map[k].textContent = bad || (w ? w + ' You can still save it. It will be checked again.' : '');
-      });
-      block.paint(errors);
-      var inputs = { dlink: fields.dl.input, glink: fields.gl.input, domain: sel, other: other };
-      if (fields.name) { inputs.name = fields.name.input; inputs.website = fields.website.input; }
-      Object.keys(inputs).forEach(function (k) { inputs[k].classList.toggle('bad', !!(errors && errors[k])); inputs[k].classList.toggle('warn', !!warn(k)); });
-    }
+  function updatePanel(panel, c, say) {
+    var p = el('div', { className: 'panel' }, panel);
+    el('h3', { textContent: 'Update the links' }, p);
+    el('p', { className: 'hint', textContent: 'Give the link of an open role at ' + c.name + ' (or an HR email). The new link goes on the apply page at once.' }, p);
+    var f = form(p, c, false);
+    var actions = el('div', { className: 'actions' }, p);
+    var save = el('button', { className: 'go', type: 'button', textContent: 'Save links' }, actions);
+    var saveD = el('button', { className: 'go plain', type: 'button', textContent: 'Save details only' }, actions);
     var timer = null, seq = 0;
-    function schedule() {
-      saved.textContent = ''; clearTimeout(timer);
-      timer = setTimeout(function () {
-        var mine = ++seq;
-        post({ action: 'check', company: company() }).then(function (res) { if (mine === seq) paint(res.data.errors, res.data.warnings); });
-      }, 600);
-    }
-    wrap.addEventListener('input', schedule);
+    p.addEventListener('input', function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () { var mine = ++seq; post({ action: 'check', company: f.values() }).then(function (res) { if (mine === seq) f.paint(res.data.errors, res.data.warnings); }); }, 600);
+    });
     save.onclick = function () {
-      save.disabled = true; saved.textContent = 'Saving...';
-      post({ action: 'save', company: company() }).then(function (res) {
+      clearTimeout(timer); seq++;   // a live check still on its way must not wipe the messages of the save
+      save.disabled = true; say('Saving...');
+      post({ action: 'save', company: f.values() }).then(function (res) {
         save.disabled = false;
-        if (res.data.ok) {
-          if (block.complete()) { filled[c.position] = true; setDetailsBadge(wrap, true); updateGreeting(session.name); }
-          paint(null, res.data.warnings); saved.textContent = block.complete() ? 'Saved. It will be checked again.' : 'Saved. Remember to fill the three company details too.'; var b = wrap.querySelector('.badge'); b.className = 'badge sent'; b.textContent = 'Corrected'; return; }
-        saved.textContent = '';
-        if (res.data.errors) paint(res.data.errors); else saved.textContent = res.data.message || res.data.error || 'Could not save.';
-      }).catch(function () { save.disabled = false; saved.textContent = 'Could not reach the server.'; });
+        if (res.data.ok) { say(res.data.unchanged ? 'Nothing changed, so it is recorded as still open.' : c.review_status === 'to_fix' || c.review_status === 'pending' ? 'Saved. The new link is on the apply page, and your mentor will check the fix.' : 'Saved. The new link is on the apply page.'); setTimeout(lookup, 900); return; }
+        say(res.data.message || res.data.error || 'Please correct the fields marked in red.', true);
+        if (res.data.errors) f.paint(res.data.errors, res.data.warnings);
+      }).catch(function () { save.disabled = false; say('Could not reach the server.', true); });
     };
+    saveD.onclick = function () {
+      saveD.disabled = true; say('Saving...');
+      post({ action: 'details', company: Object.assign({ position: c.position }, f.details.values()) }).then(function (res) {
+        saveD.disabled = false;
+        if (res.data.ok) { f.details.paint(null); say('Details saved.'); return; }
+        say(res.data.message || 'Please correct the details marked in red.', true);
+        if (res.data.errors) f.details.paint(res.data.errors);
+      }).catch(function () { saveD.disabled = false; say('Could not reach the server.', true); });
+    };
+  }
+
+  function replacePanel(panel, c, say) {
+    var p = el('div', { className: 'panel' }, panel);
+    el('h3', { textContent: 'Replace ' + c.name + ' with a new company' }, p);
+    el('div', { className: 'warnbox', textContent: 'Do this only if ' + c.name + ' has no opening left. It will be removed from your five companies and cannot be added back. Fill in every detail of the new company.' }, p);
+    var f = form(p, c, true);
+    var actions = el('div', { className: 'actions' }, p);
+    var go = el('button', { className: 'go', type: 'button', textContent: 'Replace company' }, actions);
+    var timer = null, seq = 0;
+    p.addEventListener('input', function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        var mine = ++seq, v = f.values();
+        if (!v.name.trim() && !v.website.trim()) return;
+        post({ action: 'replace_check', company: v }).then(function (res) { if (mine === seq) f.paint(onlyTyped(res.data.errors, v), res.data.warnings); });
+      }, 700);
+    });
+    go.onclick = function () {
+      var v = f.values();
+      clearTimeout(timer); seq++;
+      if (!confirm('Replace ' + c.name + ' with ' + (v.name.trim() || 'the new company') + '? ' + c.name + ' will be removed from your five companies.')) return;
+      go.disabled = true; say('Saving...');
+      post({ action: 'replace', company: v }).then(function (res) {
+        go.disabled = false;
+        if (res.data.ok) { say('Replaced. Your mentor will check the new company.'); setTimeout(lookup, 900); return; }
+        say(res.data.message || res.data.error || 'Please correct the fields marked in red.', true);
+        if (res.data.errors) f.paint(res.data.errors, res.data.warnings);
+      }).catch(function () { go.disabled = false; say('Could not reach the server.', true); });
+    };
+  }
+  // while typing, only complain about the fields the student has already filled
+  function onlyTyped(errors, v) {
+    if (!errors) return errors;
+    var typed = { name: v.name, website: v.website, domain: v.domain, other: v.domainOther, dlink: v.domainLink, glink: v.generalLink, strength: v.strength, pkg: v.packageLpa, revenue: v.revenueAmount };
+    var out = {}; Object.keys(errors).forEach(function (k) { out[k] = typed[k] && String(typed[k]).trim() ? errors[k] : null; });
+    return out;
   }
 })();
 </script>

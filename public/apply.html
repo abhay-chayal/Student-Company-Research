@@ -15,6 +15,10 @@
   a.repbtn { display:inline-flex; align-items:center; gap:8px; height:38px; padding:0 18px; border-radius:99px; background:var(--navy); color:#fffaf0; text-decoration:none; font:700 .88rem "Segoe UI",system-ui,sans-serif; box-shadow:0 2px 8px rgba(30,58,95,.22); transition:background .15s, transform .08s, box-shadow .15s; }
   a.repbtn:hover { background:var(--navy2); box-shadow:0 4px 12px rgba(30,58,95,.28); }
   a.repbtn:active { transform:scale(.97); }
+  a.repbtn.alt { background:var(--paper); color:var(--navy); border:1px solid var(--navy); box-shadow:none; }
+  a.repbtn.alt:hover { background:var(--tint); }
+  .utag { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:99px; background:#e2f3ee; color:#1f6f5b; font:700 .68rem "Segoe UI",system-ui,sans-serif; vertical-align:middle; white-space:nowrap; }
+  .chip.utagc { background:#e2f3ee; color:#1f6f5b; border-color:#bfe0d4; font-weight:700; }
   a.repbtn:focus-visible { outline:2px solid var(--navy2); outline-offset:2px; }
   button.go { width:auto; height:42px; padding:0 22px; }
   button.plain { height:34px; padding:0 14px; font:600 .85rem "Segoe UI",system-ui,sans-serif; color:var(--navy); background:var(--paper); border:1px solid var(--line2); border-radius:7px; cursor:pointer; }
@@ -108,7 +112,7 @@
 </header>
 
 <main class="wrap">
-  <div id="meBox" class="card me"><div>Logged in as <b id="meName"></b></div><div class="meacts"><a class="repbtn" href="/report">My report</a><button class="plain" id="logout" type="button">Log out</button></div></div>
+  <div id="meBox" class="card me"><div>Logged in as <b id="meName"></b></div><div class="meacts"><a class="repbtn" href="/report">My report</a><a class="repbtn alt" href="/fix">Update my companies</a><button class="plain" id="logout" type="button">Log out</button></div></div>
 
   <p class="note"><b>Before you apply:</b> attach your updated resume and fill in every detail of the application correctly.</p>
 
@@ -169,10 +173,17 @@
     return null;
   }
 
+  // a company the student added in place of another, or whose links were updated recently
+  function tagOf(c) {
+    if (c.replaced_from) return 'New company';
+    if (c.links_updated_at && Date.now() - Date.parse(c.links_updated_at) < 21 * 864e5) return 'Link updated ' + new Date(c.links_updated_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+    return '';
+  }
   function card(parent, c) {
     var box = el('div', { className: 'co' }, parent);
     el('h3', { textContent: c.name }, box);
     var meta = el('div', { className: 'meta' }, box);
+    var tg0 = tagOf(c); if (tg0) el('span', { className: 'chip utagc', textContent: tg0 }, meta);
     if (c.domain) el('span', { className: 'chip', textContent: c.domain }, meta);
     if (c.employee_strength) el('span', { textContent: 'Employees: ' + c.employee_strength }, meta);
     var site = hrefOf(/^https?:/i.test(c.website) ? c.website : (c.website ? 'https://' + c.website : ''));
@@ -328,7 +339,8 @@
       var L = letterOf(c.name);
       var r = el('button', { type: 'button', className: 'crow' }, ui.rows);
       var cb = el('span', { className: 'cb' }, r);
-      el('span', { className: 'cn', textContent: c.name }, cb);
+      var cn = el('span', { className: 'cn' }, cb); cn.appendChild(document.createTextNode(c.name));
+      var tg = tagOf(c); if (tg) el('span', { className: 'utag', textContent: tg }, cn);
       if (c.domain) el('span', { className: 'cr', textContent: c.domain }, cb);
       el('span', { className: 'cta' }, r);
       r.onclick = function () { openCompany(c.company_id); };

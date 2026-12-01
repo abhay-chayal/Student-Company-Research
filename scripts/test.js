@@ -5,7 +5,6 @@ delete process.env.SUPABASE_URL;
 process.env.ADMIN_PASSWORD = 'secret-test-pw';
 process.env.MENTOR_PASSWORD = 'mentor-test-pw';
 process.env.CRON_SECRET = 'cron-test-secret';
-process.env.ALLOW_COMPANY_CHANGE = '1'; // for the tests that replace a company; one test below turns it off
 const assert = require('assert');
 const { nameKey, coreKey, websiteKey, rollNumber, emailAddress, hiringLink, domainText } = require('../lib/normalize');
 const { evaluate, hasErrors } = require('../lib/evaluate');
@@ -423,24 +422,31 @@ const EMAIL = 'student@gmail.com';
     r = await call(fixApi, { method: 'GET' });
     assert.strictEqual(r.status, 405);
   });
-  await t('fix: lookup shows status, reason and what may be edited', async () => {
+  await t('fix: lookup shows status, reason, what may be edited and how many companies are checked', async () => {
     const r = await call(fixApi, { body: { ...ASHA, action: 'lookup' } });
     assert.strictEqual(r.status, 200);
-    const [snow, data, frac] = r.json.companies;
+    const [snow, data] = r.json.companies;
     assert.strictEqual(snow.review_status, 'accepted');
-    assert.strictEqual(snow.editable.links, false);
-    assert.strictEqual(data.editable.links, true);
-    assert.strictEqual(data.editable.identity, true, 'any company that is not accepted can be changed');
-    assert.strictEqual(snow.editable.identity, false, 'an accepted company is locked');
-    assert.strictEqual(frac.editable.identity, true);
+    assert(r.json.companies.every((c) => c.editable.links && c.editable.details && c.editable.replace), 'links, details and replacing are open for every company, accepted ones too');
+    assert.strictEqual(r.json.checked, 0, 'nothing checked yet');
+    assert.strictEqual(snow.checked_at, null);
     assert(/general careers page/.test(data.review_note));
   });
-  await t('fix: an accepted company is locked', async () => {
-    const r = await call(fixApi, { body: { ...ASHA, action: 'save', company: { position: 1, domain: 'Data Engineer', domainLink: JOBLINK } } });
-    assert.strictEqual(r.status, 409);
-    assert(/accepted/.test(r.json.message));
-    const me = await getDb().getStudentForFix('22ECEAD001', ASHA.email);
-    assert.strictEqual(me.companies[0].domain_link, 'https://example.com/careers/data-engineer-fresher', 'unchanged');
+  await t('fix: saving a company unchanged only confirms it is still open; it stays accepted', async () => {
+    const before = (await getDb().getStudentForFix('22ECEAD001', ASHA.email)).companies[0];
+    const r = await call(fixApi, { body: { ...ASHA, action: 'save', company: { position: 1, domain: before.domain, domainLink: before.domain_link, generalLink: before.general_link } } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    assert.strictEqual(r.json.unchanged, true);
+    const c = (await getDb().getStudentForFix('22ECEAD001', ASHA.email)).companies[0];
+    assert.strictEqual(c.review_status, 'accepted', 'nothing to check again');
+    assert(c.checked_at, 'the check is recorded');
+    assert.strictEqual(c.links_updated_at, null);
+    const ok = await call(fixApi, { body: { ...ASHA, action: 'confirm', company: { position: 2 } } });
+    assert.strictEqual(ok.status, 200, 'the Still open button');
+    assert.strictEqual((await call(fixApi, { body: { ...ASHA, action: 'lookup' } })).json.checked, 2);
+    assert.strictEqual((await call(fixApi, { body: { ...ASHA, action: 'confirm', company: { position: 9 } } })).status, 404);
+    const log = (await getDb().companyChecks()).filter((x) => x.roll_key === '22ECEAD001');
+    assert.deepStrictEqual(log.map((x) => x.action), ['still_open', 'still_open']);
   });
   const DETAILS = { strength: '1,001-5,000', packageLpa: '7.2', revenueAmount: '1,250', revenueUnit: 'Million', revenueCurrency: 'USD' };
   await t('details: lookup offers the dropdown options and says which companies are complete', async () => {
@@ -455,10 +461,8 @@ const EMAIL = 'student@gmail.com';
     const mine = await call(fixApi, { body: { ...ASHA, action: 'lookup' } });
     assert(mine.json.companies.every((c) => c.details_complete === true), 'a student who used the new form has them filled');
   });
-  await t('details: an accepted company is locked for links but its three details can be saved', async () => {
-    let r = await call(fixApi, { body: { ...ASHA, action: 'save', company: { position: 1, domain: 'Data Engineer', domainLink: JOBLINK } } });
-    assert.strictEqual(r.status, 409, 'links stay locked');
-    r = await call(fixApi, { body: { ...ASHA, action: 'details', company: { position: 1, ...DETAILS } } });
+  await t('details: the three details of an accepted company can be saved', async () => {
+    const r = await call(fixApi, { body: { ...ASHA, action: 'details', company: { position: 1, ...DETAILS } } });
     assert.strictEqual(r.status, 200, JSON.stringify(r.json));
     const c = (await getDb().getStudentForFix('22ECEAD001', ASHA.email)).companies[0];
     assert.deepStrictEqual([c.employee_strength, c.package_lpa, c.revenue_amount, c.revenue_unit, c.revenue_currency], ['1,001-5,000', 7.2, 1250, 'Million', 'USD']);
@@ -530,7 +534,7 @@ const EMAIL = 'student@gmail.com';
     assert.deepStrictEqual([one[0].mentor_decision, one[0].review_status, one[0].mentor_name], ['approved', 'accepted', 'Dr Rao']);
     assert.deepStrictEqual([one[1].mentor_decision, one[1].review_status, one[1].mentor_note], ['not_approved', 'to_fix', 'Careers page. Give the link of one specific job.']);
     const mine = await call(fixApi, { body: { roll: 'MEN2600001', email: 'secret.student@private.org', action: 'lookup' } });
-    assert.strictEqual(mine.json.companies[0].editable.links, false, 'an approved company is locked for the student');
+    assert.strictEqual(mine.json.companies[0].editable.links, true, 'links stay open (they expire), the mentor checks any change again');
     assert(/specific job/.test(mine.json.companies[1].review_note), 'the student reads the mentor reason');
     const list = (await mcall('list')).json.students.find((x) => x.roll_no === 'MEN2600001');
     assert.deepStrictEqual([list.approved, list.not_approved, list.unchecked], [1, 1, 3]);
@@ -802,16 +806,15 @@ const EMAIL = 'student@gmail.com';
     assert.deepStrictEqual(log.filter((x) => x.roll_key === ME.roll).map((x) => x.decision), ['approved', 'returned'], 'every decision is kept');
     assert.strictEqual(log[0].snapshot.total, 4, 'with the numbers the mentor saw');
   });
-  await t('company change is off by default: only the links and details can be edited', async () => {
-    delete process.env.ALLOW_COMPANY_CHANGE;
-    try {
-      const look = await call(fixApi, { body: { ...ASHA, action: 'lookup' } });
-      assert(look.json.companies.every((c) => c.editable.identity === false), 'no company can be replaced');
-      const before = (await getDb().getStudentForFix('22ECEAD001', ASHA.email)).companies[3].name;
-      const r = await call(fixApi, { body: { ...ASHA, action: 'save', company: { position: 4, domain: 'Data Engineer', domainLink: JOBLINK, name: 'Sneaky Replacement', website: 'sneaky-replacement.com' } } });
-      assert.strictEqual(r.status, 200, JSON.stringify(r.json));
-      assert.strictEqual((await getDb().getStudentForFix('22ECEAD001', ASHA.email)).companies[3].name, before, 'the company name did not change');
-    } finally { process.env.ALLOW_COMPANY_CHANGE = '1'; }
+  await t('fix: the links of an accepted company can be updated and it stays accepted; the name never changes in place', async () => {
+    const r = await call(fixApi, { body: { ...ASHA, action: 'save', company: { position: 1, domain: 'Data Engineer', domainLink: JOBLINK.replace('6865687002', '7777777'), name: 'Sneaky Replacement', website: 'sneaky-replacement.com' } } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    const c = (await getDb().getStudentForFix('22ECEAD001', ASHA.email)).companies[0];
+    assert.strictEqual(c.domain_link, JOBLINK.replace('6865687002', '7777777'));
+    assert.strictEqual(c.review_status, 'accepted', 'a new link alone needs no new approval');
+    assert(c.links_updated_at && c.checked_at);
+    assert.strictEqual(c.name, 'Snowflake', 'a typed name or website is ignored: a company is changed only by replacing it');
+    assert.strictEqual((await getDb().takenMap(['sneakyreplacement'])).size, 0);
   });
   await t('fix: a careers page only warns, a real job link is saved and marked for re-check', async () => {
     let r = await call(fixApi, { body: { ...ASHA, action: 'check', company: { position: 2, domain: 'Data Engineer', domainLink: 'https://databricks.com/company/careers' } } });
@@ -827,23 +830,49 @@ const EMAIL = 'student@gmail.com';
     assert.strictEqual(c.review_status, 'resubmitted');
     assert.strictEqual(c.name, 'Databricks', 'the company itself is unchanged');
   });
-  await t('fix: a company that is not accepted can be replaced by another, and the old one is released', async () => {
-    const base = { position: 5, domain: 'Data Engineer', domainLink: JOBLINK.replace('2027-6865687002', '2027-1111111') };
-    let r = await call(fixApi, { body: { ...ASHA, action: 'save', company: { ...base, name: 'Totally Other Name' } } });
-    assert.strictEqual(r.status, 400, 'a new name needs its own website');
-    assert(/new company/.test(r.json.errors.website), JSON.stringify(r.json));
-    assert.strictEqual((await getDb().takenMap(['sigmoid'])).has('sigmoid'), true, 'still reserved while unchanged');
-    r = await call(fixApi, { body: { ...ASHA, action: 'save', company: { ...base, name: 'Totally Other Name', website: 'totally-other.com' } } });
+  await t('replace: a new company needs every field at once, the old one is retired and keeps every apply answer', async () => {
+    const raw = await getDb().applyRaw();
+    const sigmoid = raw.items.find((i) => i.company_name === 'Sigmoid');
+    assert(sigmoid, 'Sigmoid is on the apply page');
+    assert.strictEqual((await acall('click', { ...ME, company_id: sigmoid.company_id, link: 'domain' })).status, 200);
+    assert.strictEqual((await acall('respond', { ...ME, company_id: sigmoid.company_id, response: 'applied' })).status, 200);
+
+    const NEW = { position: 5, name: 'Quantiva Labs', website: 'quantiva-labs.com', domain: 'Data Engineer', domainLink: 'https://quantiva-labs.com/jobs/data-engineer-fresher-2201', ...DETAILS };
+    let r = await call(fixApi, { body: { ...ASHA, action: 'replace', company: { position: 5, name: 'Quantiva Labs', website: 'quantiva-labs.com' } } });
+    assert.strictEqual(r.status, 400, 'every field is needed at once');
+    assert(r.json.errors.domain && r.json.errors.strength && r.json.errors.pkg && r.json.errors.revenue, JSON.stringify(r.json.errors));
+    r = await call(fixApi, { body: { ...ASHA, action: 'replace_check', company: { ...NEW, name: 'Snowflake', website: 'snowflake.com' } } });
+    assert(/already taken/.test(r.json.errors.name) && /already taken/.test(r.json.errors.website), 'a taken company cannot be chosen');
+    r = await call(fixApi, { body: { ...ASHA, action: 'replace_check', company: { ...NEW, name: 'Sigmoids', website: 'sigmoids-labs.com' } } });
+    assert(/Too similar to "Sigmoid"/.test(r.json.errors.name), 'not the same company under another name: ' + JSON.stringify(r.json.errors));
+    r = await call(fixApi, { body: { ...ASHA, action: 'replace_check', company: NEW } });
+    assert.strictEqual(r.json.ok, true, JSON.stringify(r.json));
+    assert.strictEqual((await getDb().getStudentForFix('22ECEAD001', ASHA.email)).companies[4].name, 'Sigmoid', 'checking saves nothing');
+
+    r = await call(fixApi, { body: { ...ASHA, action: 'replace', company: NEW } });
     assert.strictEqual(r.status, 200, JSON.stringify(r.json));
-    const c = (await getDb().getStudentForFix('22ECEAD001', ASHA.email)).companies[4];
-    assert.strictEqual(c.name, 'Totally Other Name');
-    assert.strictEqual(c.website, 'totally-other.com');
-    assert.strictEqual(c.review_status, 'resubmitted');
-    const taken = await getDb().takenMap(['sigmoid', 'totallyothername', 'totallyother']);
-    assert.strictEqual(taken.has('sigmoid'), false, 'the old company is free for others');
-    assert.strictEqual(taken.has('totallyothername'), true, 'the new company is reserved');
+    const me = await getDb().getStudentForFix('22ECEAD001', ASHA.email);
+    assert.strictEqual(me.companies.length, 5, 'still five companies');
+    const c = me.companies[4];
+    assert.deepStrictEqual([c.name, c.website, c.domain, c.review_status, c.employee_strength, c.package_lpa, c.revenue_amount], ['Quantiva Labs', 'quantiva-labs.com', 'Data Engineer', 'new', '1,001-5,000', 7.2, 1250]);
+    assert(c.checked_at && c.links_updated_at && c.replaced_from === sigmoid.company_id);
+    const taken = await getDb().takenMap(['sigmoid', 'quantivalabs']);
+    assert(taken.has('sigmoid') && taken.has('quantivalabs'), 'the old company stays taken, the new one is reserved');
+
+    // the apply page: the old company is gone, the new one is listed, and the answers given for the old one stay
+    const list = (await acall('companies', ME)).json.companies;
+    assert(!list.some((x) => x.company_id === sigmoid.company_id), 'the replaced company is not listed');
+    const fresh = list.find((x) => x.name === 'Quantiva Labs');
+    assert(fresh && fresh.replaced_from === sigmoid.company_id, 'the new company is published at once');
+    assert.strictEqual((await acall('click', { ...ME, company_id: sigmoid.company_id, link: 'domain' })).status, 400, 'no new clicks on a replaced company');
+    const rep = (await acall('report', ME)).json.rows.find((x) => x.company_id === sigmoid.company_id);
+    assert.deepStrictEqual([rep.name, rep.response, rep.replaced], ['Sigmoid', 'applied', true], 'the answer for the old company is kept, marked as replaced');
+    const st = (await acall('status', ME)).json;
+    assert(st.responses.some((x) => x.company_id === sigmoid.company_id), 'the record itself is untouched');
+    const log = (await getDb().companyChecks()).filter((x) => x.roll_key === '22ECEAD001').map((x) => x.action);
+    assert.strictEqual(log[log.length - 1], 'replaced');
   });
-  await t('history: every change is recorded, the admin can see it and restore an old version', async () => {
+  await t('history: every change is recorded, the admin can see it and restore an old version, but never a replaced company', async () => {
     let r = await adminCall('history', {}, 'wrong');
     assert.strictEqual(r.status, 401, 'history is for the admin only');
     r = await call(admin, { method: 'GET', query: { action: 'history', roll: '22ecead001' }, headers: { 'x-admin-password': 'secret-test-pw' } });
@@ -851,48 +880,53 @@ const EMAIL = 'student@gmail.com';
     const h = r.json.history.find((x) => x.name === 'Sigmoid');
     assert(h, 'the old Sigmoid values were saved');
     assert.strictEqual(h.website, 'sigmoid.com');
-    assert.strictEqual(h.source, 'fix');
+    assert.strictEqual(h.source, 'replace');
     r = await adminCall('restore', { id: h.id });
+    assert.strictEqual(r.status, 409, 'putting it back would overwrite the new company');
+    assert.strictEqual((await getDb().getStudentForFix('22ECEAD001', ASHA.email)).companies[4].name, 'Quantiva Labs');
+    const fix = r && (await call(admin, { method: 'GET', query: { action: 'history', roll: '22ECEAD001' }, headers: { 'x-admin-password': 'secret-test-pw' } })).json.history.find((x) => x.source === 'fix' && x.name === 'Databricks');
+    assert(fix, 'the earlier link fix of Databricks was saved');
+    r = await adminCall('restore', { id: fix.id });
     assert.strictEqual(r.status, 200, JSON.stringify(r.json));
-    const c = (await getDb().getStudentForFix('22ECEAD001', ASHA.email)).companies[4];
-    assert.strictEqual(c.name, 'Sigmoid');
-    assert.strictEqual(c.website, 'sigmoid.com');
+    const c = (await getDb().getStudentForFix('22ECEAD001', ASHA.email)).companies[1];
+    assert.strictEqual(c.domain_link, fix.domain_link, 'the old link is back');
     const after = (await call(admin, { method: 'GET', query: { action: 'history', roll: '22ECEAD001' }, headers: { 'x-admin-password': 'secret-test-pw' } })).json.history;
-    assert(after.some((x) => x.source === 'restore' && x.name === 'Totally Other Name'), 'the restore itself is recorded, so it can be undone');
+    assert(after.some((x) => x.source === 'restore' && x.name === 'Databricks'), 'the restore itself is recorded, so it can be undone');
     assert.strictEqual((await adminCall('restore', { id: 99999 })).status, 404);
   });
-  await t('fix: a flagged website can be corrected, but not to one that is taken', async () => {
-    const base = { position: 3, domain: 'Data Engineer', domainLink: 'https://fractal.ai/careers/data-engineer-fresher-4455' };
-    let r = await call(fixApi, { body: { ...ASHA, action: 'save', company: { ...base, name: 'Fractal Analytics', website: 'snowflake.com' } } });
-    assert.strictEqual(r.status, 400);
-    assert(/already taken/.test(r.json.errors.website), JSON.stringify(r.json));
-    r = await call(fixApi, { body: { ...ASHA, action: 'save', company: { ...base, name: 'Fractal Analytics', website: 'fractal.ai' } } });
-    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
-    const c = (await getDb().getStudentForFix('22ECEAD001', ASHA.email)).companies[2];
-    assert.strictEqual(c.website, 'fractal.ai');
-    assert.strictEqual(c.domain_key, 'fractal');
-    assert.strictEqual(c.review_status, 'resubmitted');
-    r = await call(fixApi, { body: { ...ASHA, action: 'save', company: { ...base, name: 'Wipro', website: 'fractal.ai' } } });
-    assert.strictEqual(r.status, 400, 'a company on the college list cannot be switched to');
+  await t('admin export: the "Company updates" sheet shows how many companies each student has checked', async () => {
+    const x = await call(admin, { method: 'GET', query: { action: 'xlsx' }, headers: { 'x-admin-password': 'secret-test-pw' } });
+    assert.strictEqual(x.status, 200);
+    const ExcelJS = require('exceljs');
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(x.raw);
+    const ws = book.getWorksheet('Company updates');
+    assert(ws, 'the sheet is there');
+    let row = null;
+    ws.eachRow((r) => { if (r.getCell(1).value === '22ECEAD001') row = r; });
+    assert(row, 'one row per student');
+    assert.deepStrictEqual([row.getCell(3).value, row.getCell(4).value, row.getCell(5).value, row.getCell(6).value, row.getCell(8).value], [4, 2, 3, 1, 'In progress']);
+    const names = [];
+    book.getWorksheet('All companies A-Z').eachRow((r) => names.push(r.getCell(1).value));
+    assert(names.includes('Quantiva Labs') && !names.includes('Sigmoid'), 'the export lists the five current companies');
   });
-  await t('fix: two students claiming the same new website at once - only one wins', async () => {
+  await t('replace: two students taking the same new company at once - only one wins', async () => {
     const mkStudent = async (roll, email, names) => {
       const r = await evaluate({ name: 'Claimant', roll, email, companies: five(names) }, { requireAll: true });
       assert(!hasErrors(r), JSON.stringify(r));
       assert.strictEqual((await getDb().submit(r.clean)).ok, true);
-      await getDb().applyReview(names.map((n) => ({ roll, name_key: key(n), status: 'to_fix', reason: 'The website does not belong to this company. Enter the official website.' })));
     };
     await mkStudent('22CLAIM001', 'one@gmail.com', ['Claimone Alpha', 'Claimone Beta', 'Claimone Gamma', 'Claimone Delta', 'Claimone Epsilon']);
     await mkStudent('22CLAIM002', 'two@gmail.com', ['Claimtwo Alpha', 'Claimtwo Beta', 'Claimtwo Gamma', 'Claimtwo Delta', 'Claimtwo Epsilon']);
-    const claim = (who, email, name) => call(fixApi, { body: { roll: who, email, action: 'save', company: { position: 1, domain: 'Data Engineer', domainLink: 'https://contested.com/careers/data-engineer-fresher-9911', name, website: 'contested.com' } } });
-    const results = await Promise.all([claim('22CLAIM001', 'one@gmail.com', 'Claimone Alpha'), claim('22CLAIM002', 'two@gmail.com', 'Claimtwo Alpha')]);
+    const claim = (who, email) => call(fixApi, { body: { roll: who, email, action: 'replace', company: { position: 1, name: 'Contested Systems', website: 'contested.com', domain: 'Data Engineer', domainLink: 'https://contested.com/careers/data-engineer-fresher-9911', ...DETAILS } } });
+    const results = await Promise.all([claim('22CLAIM001', 'one@gmail.com'), claim('22CLAIM002', 'two@gmail.com')]);
     assert.strictEqual(results.filter((r) => r.status === 200).length, 1, JSON.stringify(results.map((r) => r.json)));
     const owners = (await getDb().listAll()).flatMap((s) => s.companies.filter((c) => c.domain_key === 'contested').map(() => s.roll_no));
     assert.strictEqual(owners.length, 1, 'exactly one company holds the website');
   });
   await t('fix: after correction the one-submission and duplicate rules still hold', async () => {
     const r = await evaluate({ name: 'Late Comer', roll: '22LATE0001', email: 'late@gmail.com', companies: five(['Fractal Analytics', 'Late Two', 'Late Three', 'Late Four', 'Late Five']) }, { requireAll: true });
-    assert(/already taken/.test(r.companies[0].name), 'the corrected website keeps the company reserved');
+    assert(/already taken/.test(r.companies[0].name), 'a company stays reserved');
   });
 
   // ---- hostile input ----
