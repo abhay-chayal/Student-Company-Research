@@ -380,7 +380,7 @@ const five = (names, extra) => names.map((n) => company(n, null, extra));
       assert.strictEqual((await confirm('K7@x.com', 2)).ok, true);
       assert.strictEqual((await q("select count(*)::int n from companies c join students s on s.id = c.student_id where s.roll_key = '23EARCS777' and c.checked_at is not null")).rows[0].n, 2);
 
-      const replace = async (email, pos, k) => (await q('select replace_company($1,$2,$3,$4::jsonb) r', ['23EARCS777', email, pos, JSON.stringify(k)])).rows[0].r;
+      const replace = async (email, pos, k) => (await q('select add_company($1,$2,$3::jsonb,$4) r', ['23EARCS777', email, JSON.stringify(k), pos])).rows[0].r;
       const NEW = { ...company('Keep Zulu', 'keepzulu.io'), employee_strength: '51-200', package_lpa: 6, revenue_amount: 40, revenue_unit: 'Crore', revenue_currency: 'INR' };
       assert.strictEqual((await replace('wrong@x.com', 1, NEW)).code, 'identity');
       assert.strictEqual((await replace('k7@x.com', 1, { ...NEW, package_lpa: null })).code, 'incomplete', 'every field at once');
@@ -391,13 +391,13 @@ const five = (names, extra) => names.map((n) => company(n, null, extra));
       assert.strictEqual(back.code, 'conflict', 'not the same company again');
       const r = await replace('k7@x.com', 1, NEW);
       assert.strictEqual(r.ok, true, JSON.stringify(r));
-      assert.strictEqual(r.retired_id, Number(old.id));
+      assert.strictEqual(r.position, 6);
 
       const rows = (await q("select c.id, c.name, c.position, c.retired_at is not null retired, c.review_status, c.replaced_from, c.package_lpa::float p from companies c join students s on s.id = c.student_id where s.roll_key = '23EARCS777' order by c.position, c.id")).rows;
       assert.strictEqual(rows.length, 6, 'five active companies and the retired one');
       assert.strictEqual(rows.filter((x) => !x.retired).length, 5);
       const fresh = rows.find((x) => x.name === 'Keep Zulu');
-      assert.deepStrictEqual([fresh.position, fresh.review_status, Number(fresh.replaced_from), fresh.p], [1, 'new', Number(old.id), 6]);
+      assert.deepStrictEqual([fresh.position, fresh.review_status, Number(fresh.replaced_from), fresh.p], [6, 'accepted', Number(old.id), 6]);
       assert(rows.find((x) => Number(x.id) === Number(old.id)).retired, 'the old company is retired, not overwritten');
       // the other student's answer is untouched
       const ans = (await q("select response from apply_responses where roll_key = '23EARCS778' and company_id = $1", [old.id])).rows;
@@ -406,16 +406,26 @@ const five = (names, extra) => names.map((n) => company(n, null, extra));
       assert.strictEqual((await q('select apply_record_click($1,$2,$3,$4) r', ['23EARCS778', 'k8@x.com', old.id, 'domain'])).rows[0].r.code, 'missing');
       assert.strictEqual((await q("select apply_publish_all('auto') r")).rows[0].r.companies, 1, 'only the new company is published');
       assert.strictEqual((await q('select apply_record_click($1,$2,$3,$4) r', ['23EARCS778', 'k8@x.com', fresh.id, 'domain'])).rows[0].r.ok, true);
-      // the old company stays taken; it is in the history; the admin cannot put it back in place
+      // the old company stays taken
       const again = await submit('23EARCS779', 'k9@x.com', ['Keep Alpha', 'Keep Kilo', 'Keep Lima', 'Keep Mike', 'Keep November']);
       assert.notStrictEqual(again.ok, true, 'the retired company stays taken: ' + JSON.stringify(again));
-      const h = (await q("select id from company_history where roll_key = '23EARCS777' and source = 'replace'")).rows[0];
-      assert.strictEqual((await q('select restore_company($1) r', [h.id])).rows[0].r.code, 'replaced');
       // the position of the retired company is free for its replacement only: still one active company per position
       const dup = (await q("select count(*)::int n from (select student_id, position from companies where retired_at is null group by 1, 2 having count(*) > 1) x")).rows[0].n;
       assert.strictEqual(dup, 0);
       const log = (await q("select action from company_checks where roll_key = '23EARCS777' order by id")).rows.map((x) => x.action);
-      assert.deepStrictEqual(log, ['still_open', 'still_open', 'replaced']);
+      assert.deepStrictEqual(log, ['still_open', 'still_open', 'added', 'expired']);
+      assert.strictEqual((await q("select declared_at is not null d from companies where name = 'Keep Zulu'")).rows[0].d, true, 'the declaration is recorded');
+      assert.strictEqual((await q("select record_declaration('23EARCS777','wrong@x.com',array[1]) r")).rows[0].r.code, 'identity');
+      assert.strictEqual((await q("select record_declaration('23EARCS777','k7@x.com',array[2]) r")).rows[0].r.ok, true);
+      assert.strictEqual((await q("select count(*)::int n from companies c join students s on s.id = c.student_id where s.roll_key = '23EARCS777' and c.declared_at is not null")).rows[0].n, 2);
+      // adding without expiring anything, up to 10 in all (the retired one counts), never more
+      for (const [i2, n] of ['Keep Pi', 'Keep Rho', 'Keep Tau', 'Keep Psi'].entries()) {
+        const ok = await replace('k7@x.com', null, { ...company(n, n.toLowerCase().replace(/ /g, '') + '.io'), employee_strength: '51-200', package_lpa: 6, revenue_amount: 40, revenue_unit: 'Crore', revenue_currency: 'INR' });
+        assert.strictEqual(ok.ok, true, JSON.stringify(ok));
+        assert.strictEqual(ok.position, 7 + i2);
+      }
+      const eleven = await replace('k7@x.com', null, { ...company('Keep Omega', 'keepomega.io'), employee_strength: '51-200', package_lpa: 6, revenue_amount: 40, revenue_unit: 'Crore', revenue_currency: 'INR' });
+      assert.strictEqual(eleven.code, 'limit');
     });
 
     // ---------------- who can read the data ----------------
@@ -424,7 +434,7 @@ const five = (names, extra) => names.map((n) => company(n, null, extra));
       await c.connect();
       try {
         for (const sql of ['select * from students', 'select * from companies', 'select * from reserved_companies', 'select * from company_history', 'select restore_company(1)', "select mentor_decide('X',1,'approved','','Dr')", 'select * from mentor_log', "select save_details('X','x@x.com',1,'{}'::jsonb)",
-          "select submit_entry('X','X','X','x@x.com','[]'::jsonb)", "select fix_company('X','x@x.com',1,'d','','')", "select apply_review('[]'::jsonb)", 'select * from apply_batches', 'select * from apply_responses', 'select * from apply_clicks', "select apply_publish('2030-02-01','CS',array['X'],'auto')", "select apply_publish_all('manual')", "select apply_record_click('X','x@x.com',1,'domain')", "select apply_save_response('X','x@x.com',1,'applied','','')", 'select * from apply_report_reviews', 'select * from apply_report_review_log', "select apply_report_decide('X','approved','','Dr','{}'::jsonb)", 'select * from company_checks', 'select * from apply_report_summary()', "select confirm_company('X','x@x.com',1)", "select replace_company('X','x@x.com',1,'{}'::jsonb)"]) {
+          "select submit_entry('X','X','X','x@x.com','[]'::jsonb)", "select fix_company('X','x@x.com',1,'d','','')", "select apply_review('[]'::jsonb)", 'select * from apply_batches', 'select * from apply_responses', 'select * from apply_clicks', "select apply_publish('2030-02-01','CS',array['X'],'auto')", "select apply_publish_all('manual')", "select apply_record_click('X','x@x.com',1,'domain')", "select apply_save_response('X','x@x.com',1,'applied','','')", 'select * from apply_report_reviews', 'select * from apply_report_review_log', "select apply_report_decide('X','approved','','Dr','{}'::jsonb)", 'select * from company_checks', 'select * from apply_report_summary()', "select confirm_company('X','x@x.com',1)", "select replace_company('X','x@x.com',1,'{}'::jsonb)", "select add_company('X','x@x.com','{}'::jsonb,null)", "select record_declaration('X','x@x.com',array[1])"]) {
           await c.query('set role anon');
           await assert.rejects(c.query(sql), /permission denied/i, 'anon must not run: ' + sql);
           await c.query('reset role');

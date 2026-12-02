@@ -14,6 +14,7 @@ module.exports = async (req, res) => {
       return send(res, 403, { ok: false, message: 'Submissions are closed.' });
     }
 
+    if (body.declared !== true) return send(res, 400, { ok: false, message: 'Tick the declaration before submitting.' });
     const result = await evaluate(body, { requireAll: true });
     if (hasErrors(result)) {
       return send(res, 400, { ok: false, student: result.student, companies: result.companies });
@@ -22,7 +23,10 @@ module.exports = async (req, res) => {
     const { rollNo, rollKey, name, email, companies } = result.clean;
     const outcome = await getDb().submit({ rollNo, rollKey, name, email, companies });
 
-    if (outcome.ok) return send(res, 200, { ok: true });
+    if (outcome.ok) {
+      await getDb().recordDeclaration({ rollKey, email, positions: [1, 2, 3, 4, 5] }).catch((e) => console.error('declaration not recorded (is record_declaration in the database?)', e.message));
+      return send(res, 200, { ok: true });
+    }
     if (outcome.roll) {
       result.student.roll = 'This roll number has already submitted its companies.';
       return send(res, 409, { ok: false, student: result.student, companies: result.companies });

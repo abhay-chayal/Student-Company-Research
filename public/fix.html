@@ -46,7 +46,7 @@
   <div class="wrap">
     <div class="eyebrow">Foundation Course &nbsp;&middot;&nbsp; FEC-28</div>
     <h1>Update your companies</h1>
-    <p>Job links expire and openings close. Check each of your five companies: confirm it is still open, update its links, or replace it with a new company.</p>
+    <p>Job links expire and openings close. Check each of your companies: confirm it is still open, update its links, or, if it has no opening left, add another company.</p>
   </div>
 </header>
 
@@ -66,7 +66,9 @@
   <section id="results" hidden>
     <div class="progress" id="progress"></div>
     <div id="cards"></div>
-    <p class="lead"><strong>Still open:</strong> the links work and the company still takes applications. <strong>Update links:</strong> the job link expired or the job is filled; give the link of another open role at the same company, or an HR email. <strong>Replace company:</strong> the company has no opening left; add a new company with every detail. The new link is on the apply page at once. A new company is checked by your mentor.</p>
+    <div id="addBox"></div>
+    <p class="lead"><strong>Still open:</strong> the links work and the company still takes applications. <strong>Update links:</strong> the job link expired or the job is filled; give the link of another open role at the same company, or an HR email. <strong>Expired, add another company:</strong> the company has no opening left; mark it expired and add another company with every detail. You can add up to 10 companies in all. Everything you save goes on the apply page at once.</p>
+    <p class="lead"><strong>Emails:</strong> Give an email only if it is a public one (a careers, HR or jobs address listed on the company website). Do not give a personal email.</p>
     <p class="lead"><strong>Link of the specific job or HR email:</strong> the link of one job (not the home page, careers page or a search page), or an email. <strong>Fresher hiring link or email:</strong> the link of one specific job where freshers can apply, or an email. You can fill either one or both.</p>
   </section>
 </main>
@@ -98,7 +100,6 @@
   ['roll', 'email'].forEach(function (id) { $('#' + id).addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#find').click(); }); });
   if (load('applyRoll') && load('applyEmail')) { session.roll = load('applyRoll'); session.email = load('applyEmail'); $('#roll').value = session.roll; $('#email').value = session.email; $('#loginBox').hidden = true; lookup(); }
 
-  var BADGE = { accepted: ['Accepted', 'done'], to_fix: ['To fix', 'fix'], pending: ['Waiting', 'wait'], resubmitted: ['Sent for re-check', 'sent'], new: ['Waiting for mentor', ''] };
 
   function show(data) {
     DATA = data; OPTS = data.options || OPTS; session.name = data.name;
@@ -106,6 +107,20 @@
     drawProgress();
     var box = $('#cards'); box.textContent = '';
     data.companies.forEach(function (c) { card(box, c); });
+    drawAdd();
+  }
+  // a company with no opening left can be marked expired while adding the next one; up to 10 in all
+  function canAdd() { return (DATA.total || DATA.companies.length) < (DATA.max || 10); }
+  function drawAdd() {
+    var box = $('#addBox'); box.textContent = '';
+    if (!canAdd()) { el('p', { className: 'lead', textContent: 'You have added the most companies allowed (' + (DATA.max || 10) + ').' }, box); return; }
+    var wrap = el('div', { className: 'card' }, box);
+    el('h2', { textContent: 'Add another company' }, wrap);
+    el('p', { className: 'hint', textContent: 'Add a company with an open job, with every detail. You have added ' + (DATA.total || DATA.companies.length) + ' of ' + (DATA.max || 10) + '.' }, wrap);
+    var msg = el('div', { className: 'saved', style: 'min-height:1.3em;margin:4px 0 10px' }, wrap);
+    var panel = el('div', {}, wrap);
+    var b = el('button', { className: 'open', type: 'button', textContent: 'Add a company' }, wrap);
+    b.onclick = function () { if (panel.firstChild) { panel.textContent = ''; return; } addPanel(panel, null, function (t, bad) { msg.className = 'saved' + (bad ? ' bad' : ''); msg.textContent = t; }); };
   }
   function drawProgress() {
     var n = DATA.companies.filter(function (c) { return c.checked_at; }).length;
@@ -183,6 +198,7 @@
     f.dom = domainPicker(grid, isNew ? '' : c.domain);
     f.dl = textField(grid, 'Link of the specific job, or HR email', isNew ? '' : c.domain_link, true, 'Link of the specific job, or HR email');
     f.gl = textField(grid, 'Fresher hiring link or email (optional if you filled the field above)', isNew ? '' : c.general_link, true, 'Link of a specific job, or HR email');
+    el('p', { className: 'hint', textContent: 'Give an email only if it is a public one (a careers, HR or jobs address listed on the company website). Do not give a personal email.' }, parent);
     f.details = detailsBlock(parent, isNew ? {} : c);
     function sync() {
       f.dom.fOth.hidden = f.dom.sel.value !== '__other__';
@@ -209,16 +225,21 @@
     return f;
   }
 
+  // the declaration the student ticks before saving links or adding a company
+  function declaration(parent) {
+    var box = el('label', { style: 'display:flex;gap:10px;align-items:flex-start;margin:12px 0;padding:10px 12px;border:1px solid #d9d2c0;border-radius:10px;background:#fffdf7;cursor:pointer' }, parent);
+    var cb = el('input', { type: 'checkbox', style: 'margin-top:4px;flex:none' }, box);
+    el('span', { textContent: 'I declare that the links and emails I have given are working and publicly available, to the best of my knowledge. I have checked them myself, and I am responsible if they are not.' }, box);
+    return cb;
+  }
+
   // ---- one company ----
   function card(box, c) {
-    var st = BADGE[c.review_status] || BADGE.new;
     var wrap = el('div', { className: 'card' }, box);
     var h = el('h2', {}, wrap);
     el('span', { className: 'num', textContent: c.position }, h);
     h.appendChild(document.createTextNode(' ' + c.name));
-    el('span', { className: 'badge ' + st[1], textContent: st[0] }, h);
     el('span', { className: 'badge ' + (c.checked_at ? 'done' : 'need'), textContent: c.checked_at ? 'Checked ' + when(c.checked_at).replace(/, \d.*$/, '') : 'Not checked yet' }, h);
-    if (c.review_status !== 'accepted' && c.review_note) el('div', { className: 'note bad', textContent: c.review_note }, wrap);
 
     var dl = el('dl', { className: 'kv' }, wrap);
     function row(label, value, link) {
@@ -228,20 +249,21 @@
       else dd.textContent = value;
     }
     row('Website', c.website); row('Domain', c.domain); row('Job link or HR email', c.domain_link, true); row('Fresher hiring link', c.general_link, true);
-    if (c.replaced_from) row('Added', 'In place of an earlier company');
+    if (c.position > 5) row('Added', 'Added later by you');
     else if (c.links_updated_at) row('Links updated', when(c.links_updated_at));
 
     var choices = el('div', { className: 'choices' }, wrap);
     var bOpen = el('button', { className: 'open', type: 'button', textContent: 'Still open' }, choices);
     var bUpd = el('button', { type: 'button', textContent: 'Update links' }, choices);
-    var bRep = el('button', { className: 'rep', type: 'button', textContent: 'Replace company' }, choices);
+    var bRep = el('button', { className: 'rep', type: 'button', textContent: 'Expired, add another company' }, choices);
+    if (!canAdd()) bRep.hidden = true;
     var msg = el('div', { className: 'saved', style: 'min-height:1.3em;margin:4px 0 10px' }, wrap);
     var panel = el('div', {}, wrap);
     function say(text, bad) { msg.className = 'saved' + (bad ? ' bad' : ''); msg.textContent = text; }
     function openPanel(which) {
       panel.textContent = ''; bUpd.classList.toggle('on', which === 'upd'); bRep.classList.toggle('on', which === 'rep'); say('');
       if (which === 'upd') updatePanel(panel, c, say);
-      if (which === 'rep') replacePanel(panel, c, say);
+      if (which === 'rep') addPanel(panel, c, say);
     }
     bOpen.onclick = function () {
       bOpen.disabled = true; say('Saving...');
@@ -256,7 +278,7 @@
     el('div', { style: 'height:6px' }, wrap);
   }
   function refreshCard(wrap, c) {
-    var b = wrap.querySelectorAll('h2 .badge')[1];
+    var b = wrap.querySelectorAll('h2 .badge')[0];
     b.className = 'badge done'; b.textContent = 'Checked ' + when(c.checked_at).replace(/, \d.*$/, '');
     drawProgress();
   }
@@ -266,6 +288,7 @@
     el('h3', { textContent: 'Update the links' }, p);
     el('p', { className: 'hint', textContent: 'Give the link of an open role at ' + c.name + ' (or an HR email). The new link goes on the apply page at once.' }, p);
     var f = form(p, c, false);
+    var decl = declaration(p);
     var actions = el('div', { className: 'actions' }, p);
     var save = el('button', { className: 'go', type: 'button', textContent: 'Save links' }, actions);
     var saveD = el('button', { className: 'go plain', type: 'button', textContent: 'Save details only' }, actions);
@@ -276,10 +299,11 @@
     });
     save.onclick = function () {
       clearTimeout(timer); seq++;   // a live check still on its way must not wipe the messages of the save
+      if (!decl.checked) { say('Tick the declaration before saving.', true); return; }
       save.disabled = true; say('Saving...');
-      post({ action: 'save', company: f.values() }).then(function (res) {
+      post({ action: 'save', declared: true, company: f.values() }).then(function (res) {
         save.disabled = false;
-        if (res.data.ok) { say(res.data.unchanged ? 'Nothing changed, so it is recorded as still open.' : c.review_status === 'to_fix' || c.review_status === 'pending' ? 'Saved. The new link is on the apply page, and your mentor will check the fix.' : 'Saved. The new link is on the apply page.'); setTimeout(lookup, 900); return; }
+        if (res.data.ok) { say(res.data.unchanged ? 'Nothing changed, so it is recorded as still open.' : 'Saved. The new link is on the apply page.'); setTimeout(lookup, 900); return; }
         say(res.data.message || res.data.error || 'Please correct the fields marked in red.', true);
         if (res.data.errors) f.paint(res.data.errors, res.data.warnings);
       }).catch(function () { save.disabled = false; say('Could not reach the server.', true); });
@@ -295,30 +319,33 @@
     };
   }
 
-  function replacePanel(panel, c, say) {
+  // c = the company with no opening left (it is marked expired in the same step), or null to just add one more
+  function addPanel(panel, c, say) {
     var p = el('div', { className: 'panel' }, panel);
-    el('h3', { textContent: 'Replace ' + c.name + ' with a new company' }, p);
-    el('div', { className: 'warnbox', textContent: 'Do this only if ' + c.name + ' has no opening left. It will be removed from your five companies and cannot be added back. Fill in every detail of the new company.' }, p);
-    var f = form(p, c, true);
+    el('h3', { textContent: c ? c.name + ' has no opening left: add another company' : 'Add a company' }, p);
+    if (c) el('div', { className: 'warnbox', textContent: c.name + ' will be marked expired. It is no longer shown on the apply page, and the answers already given for it are kept. Fill in every detail of the new company.' }, p);
+    var f = form(p, {}, true);
+    var decl = declaration(p);
     var actions = el('div', { className: 'actions' }, p);
-    var go = el('button', { className: 'go', type: 'button', textContent: 'Replace company' }, actions);
+    var go = el('button', { className: 'go', type: 'button', textContent: 'Add company' }, actions);
     var timer = null, seq = 0;
+    function values() { var v = f.values(); if (c) v.expire = c.position; return v; }
     p.addEventListener('input', function () {
       clearTimeout(timer);
       timer = setTimeout(function () {
-        var mine = ++seq, v = f.values();
+        var mine = ++seq, v = values();
         if (!v.name.trim() && !v.website.trim()) return;
-        post({ action: 'replace_check', company: v }).then(function (res) { if (mine === seq) f.paint(onlyTyped(res.data.errors, v), res.data.warnings); });
+        post({ action: 'add_check', company: v }).then(function (res) { if (mine === seq) f.paint(onlyTyped(res.data.errors, v), res.data.warnings); });
       }, 700);
     });
     go.onclick = function () {
-      var v = f.values();
+      var v = values();
       clearTimeout(timer); seq++;
-      if (!confirm('Replace ' + c.name + ' with ' + (v.name.trim() || 'the new company') + '? ' + c.name + ' will be removed from your five companies.')) return;
+      if (!decl.checked) { say('Tick the declaration before adding.', true); return; }
       go.disabled = true; say('Saving...');
-      post({ action: 'replace', company: v }).then(function (res) {
+      post({ action: 'add', declared: true, company: v }).then(function (res) {
         go.disabled = false;
-        if (res.data.ok) { say('Replaced. Your mentor will check the new company.'); setTimeout(lookup, 900); return; }
+        if (res.data.ok) { say('Added. The new company is on the apply page.'); setTimeout(lookup, 900); return; }
         say(res.data.message || res.data.error || 'Please correct the fields marked in red.', true);
         if (res.data.errors) f.paint(res.data.errors, res.data.warnings);
       }).catch(function () { go.disabled = false; say('Could not reach the server.', true); });

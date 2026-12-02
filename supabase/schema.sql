@@ -864,3 +864,99 @@ revoke all on function apply_report_summary() from public, anon, authenticated;
 grant execute on function apply_report_summary() to service_role;
 
 notify pgrst, 'reload schema';
+
+-- ---- Adding companies (up to 10 per student), the student's declaration, no mentor approval ----
+-- A student can add more companies (6th, 7th ... up to 10 in all, expired ones included). A company added this way is live at once:
+-- review_status 'accepted', no mentor step. When a company has no opening left, the student can mark it expired (it is retired: hidden
+-- from the apply page, every apply answer kept) in the same step as adding the next one.
+alter table companies drop constraint if exists companies_position_check;
+alter table companies add constraint companies_position_check check (position between 1 and 10);
+-- when the student ticked "the links I gave are working and public, and I am responsible for them"
+alter table companies add column if not exists declared_at timestamptz;
+
+create or replace function add_company(p_roll_key text, p_email text, p_company jsonb, p_expire_position integer default null)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_student   students%rowtype;
+  v_old       companies%rowtype;
+  v_new       bigint;
+  v_pos       integer;
+  v_taken     text;
+  v_conflicts jsonb := '[]'::jsonb;
+  v_name_key  text := p_company->>'name_key';
+  v_dom_key   text := p_company->>'domain_key';
+begin
+  perform pg_advisory_xact_lock(7001);
+  select * into v_student from students where roll_key = p_roll_key;
+  if not found or v_student.email = '' or lower(v_student.email) <> lower(p_email) then
+    return jsonb_build_object('ok', false, 'code', 'identity');
+  end if;
+  select coalesce(max(position), 0) + 1 into v_pos from companies where student_id = v_student.id;
+  if (select count(*) from companies where student_id = v_student.id) >= 10 then
+    return jsonb_build_object('ok', false, 'code', 'limit');
+  end if;
+  if p_expire_position is not null then
+    select * into v_old from companies where student_id = v_student.id and position = p_expire_position and retired_at is null;
+    if not found then return jsonb_build_object('ok', false, 'code', 'missing'); end if;
+  end if;
+  if coalesce(p_company->>'name', '') = '' or coalesce(v_name_key, '') = '' or coalesce(p_company->>'website', '') = '' or coalesce(v_dom_key, '') = ''
+     or coalesce(p_company->>'domain', '') = '' or (coalesce(p_company->>'domain_link', '') = '' and coalesce(p_company->>'general_link', '') = '')
+     or coalesce(p_company->>'employee_strength', '') = '' or p_company->>'package_lpa' is null or p_company->>'revenue_amount' is null
+     or coalesce(p_company->>'revenue_unit', '') = '' or coalesce(p_company->>'revenue_currency', '') = '' then
+    return jsonb_build_object('ok', false, 'code', 'incomplete');
+  end if;
+
+  select name into v_taken from companies where name_key = v_name_key or domain_key = v_name_key limit 1;
+  if v_taken is null then select name into v_taken from reserved_companies where name_key = v_name_key limit 1; end if;
+  if v_taken is not null then v_conflicts := v_conflicts || jsonb_build_array(jsonb_build_object('field', 'name', 'taken', v_taken)); end if;
+  v_taken := null;
+  select name into v_taken from companies where domain_key = v_dom_key or name_key = v_dom_key limit 1;
+  if v_taken is null then select name into v_taken from reserved_companies where name_key = v_dom_key limit 1; end if;
+  if v_taken is not null then v_conflicts := v_conflicts || jsonb_build_array(jsonb_build_object('field', 'website', 'taken', v_taken)); end if;
+  if jsonb_array_length(v_conflicts) > 0 then return jsonb_build_object('ok', false, 'code', 'conflict', 'conflicts', v_conflicts); end if;
+
+  begin
+    insert into companies (student_id, position, name, name_key, website, domain_key, domain, domain_link, general_link,
+                           employee_strength, package_lpa, revenue_amount, revenue_unit, revenue_currency,
+                           review_status, review_note, checked_at, links_updated_at, declared_at, replaced_from)
+    values (v_student.id, v_pos, p_company->>'name', v_name_key, p_company->>'website', v_dom_key, p_company->>'domain',
+            coalesce(p_company->>'domain_link', ''), coalesce(p_company->>'general_link', ''),
+            p_company->>'employee_strength', (p_company->>'package_lpa')::numeric, (p_company->>'revenue_amount')::numeric,
+            p_company->>'revenue_unit', p_company->>'revenue_currency',
+            'accepted', '', now(), now(), now(), v_old.id)
+    returning id into v_new;
+    insert into company_checks (roll_key, position, company_id, action) values (v_student.roll_key, v_pos, v_new, 'added');
+    if p_expire_position is not null then
+      update companies set retired_at = now(), checked_at = now() where id = v_old.id;
+      insert into company_checks (roll_key, position, company_id, action) values (v_student.roll_key, v_old.position, v_old.id, 'expired');
+    end if;
+  exception when unique_violation then
+    return jsonb_build_object('ok', false, 'code', 'race');
+  end;
+  return jsonb_build_object('ok', true, 'company_id', v_new, 'position', v_pos);
+end;
+$$;
+
+-- The student's tick on the declaration, for the companies they just saved
+create or replace function record_declaration(p_roll_key text, p_email text, p_positions integer[])
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_student students%rowtype;
+begin
+  select * into v_student from students where roll_key = p_roll_key;
+  if not found or v_student.email = '' or lower(v_student.email) <> lower(p_email) then
+    return jsonb_build_object('ok', false, 'code', 'identity');
+  end if;
+  update companies set declared_at = now() where student_id = v_student.id and retired_at is null and position = any(p_positions);
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+revoke all on function add_company(text, text, jsonb, integer) from public, anon, authenticated;
+grant execute on function add_company(text, text, jsonb, integer) to service_role;
+revoke all on function record_declaration(text, text, integer[]) from public, anon, authenticated;
+grant execute on function record_declaration(text, text, integer[]) to service_role;
+
+notify pgrst, 'reload schema';

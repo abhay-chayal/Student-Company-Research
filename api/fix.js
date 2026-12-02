@@ -1,7 +1,7 @@
 const { send, readBody } = require('../lib/http');
 const { getDb } = require('../lib/db');
 const { rollNumber, emailAddress } = require('../lib/normalize');
-const { evaluateFix, evaluateReplacement, editableParts, hasErrors, unchanged } = require('../lib/fix');
+const { evaluateFix, evaluateNewCompany, editableParts, hasErrors, unchanged, MAX_COMPANIES } = require('../lib/fix');
 const { isComplete, STRENGTH, UNITS, CURRENCIES } = require('../lib/extras');
 
 // "Update my companies". The student proves who they are with the roll number and the email they used in the form.
@@ -11,9 +11,11 @@ const { isComplete, STRENGTH, UNITS, CURRENCIES } = require('../lib/extras');
 //                  only confirms that the company is still open.
 //   details        only the three details: employee strength, fresher package, revenue
 //   confirm        "still open": the links work and the company still takes applications
-//   replace_check / replace   a new company in place of one with no opening left (every field at once)
+//   add_check / add   another company (up to 10 in all), every field at once; input.expire marks a company with no opening left as expired in the same step
+// Saving links and adding a company need the student's declaration (declared: true). Nothing waits for a mentor: it is live at once.
 // FIX_CLOSE_AT (an ISO date) closes the page.
-const LOCKED = 'This company is accepted and cannot be changed.';
+const LOCKED = 'The name and website of this company cannot be changed. Add another company instead.';
+const DECLARE = 'Tick the declaration before saving.';
 
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });
@@ -40,6 +42,7 @@ module.exports = async (req, res) => {
         options: { strength: STRENGTH, units: UNITS, currencies: CURRENCIES },
         closes_at: process.env.FIX_CLOSE_AT || null,
         checked: student.companies.filter((c) => c.checked_at).length,
+        total: student.total || student.companies.length, max: MAX_COMPANIES,
         companies: student.companies.map((c) => ({ ...c, editable: editableParts(c), details_complete: isComplete(c) })),
       });
     }
@@ -54,22 +57,26 @@ module.exports = async (req, res) => {
       return send(res, 404, { ok: false, message: 'Company not found.' });
     }
 
-    if (action === 'replace_check' || action === 'replace') {
-      const r = await evaluateReplacement(student, input);
+    if (action === 'add_check' || action === 'add') {
+      const r = await evaluateNewCompany(student, input);
+      if (r.fatal === 'limit') return send(res, 409, { ok: false, message: `You can add up to ${MAX_COMPANIES} companies in all.` });
       if (r.fatal) return send(res, 404, { ok: false, message: 'Company not found.' });
-      if (action === 'replace_check' || hasErrors(r.errors)) {
-        return send(res, action === 'replace_check' ? 200 : 400, { ok: !hasErrors(r.errors), errors: r.errors, warnings: r.warnings });
+      if (action === 'add_check' || hasErrors(r.errors)) {
+        return send(res, action === 'add_check' ? 200 : 400, { ok: !hasErrors(r.errors), errors: r.errors, warnings: r.warnings });
       }
-      const out = await db.replaceCompany({ ...who, position: r.company.position, company: r.clean });
-      if (out.ok) return send(res, 200, { ok: true, warnings: r.warnings });
+      if (body.declared !== true) return send(res, 400, { ok: false, message: DECLARE });
+      const out = await db.addCompany({ ...who, company: r.clean, expirePosition: r.expire });
+      if (out.ok) return send(res, 200, { ok: true, position: out.position, warnings: r.warnings });
       if (out.code === 'conflict') return send(res, 409, { ok: false, errors: conflictErrors(out.conflicts) });
       if (out.code === 'identity') return send(res, 401, { error: 'The roll number and email do not match.' });
+      if (out.code === 'limit') return send(res, 409, { ok: false, message: `You can add up to ${MAX_COMPANIES} companies in all.` });
       if (out.code === 'incomplete') return send(res, 400, { ok: false, message: 'Fill in every field of the new company.' });
       return send(res, 409, { ok: false, message: 'Someone just took that name or website. Please check and save again.' });
     }
 
     if (action !== 'check' && action !== 'save' && action !== 'details') return send(res, 400, { error: 'Unknown action.' });
     if (action === 'details') input.detailsOnly = true;
+    if (action === 'save' && body.declared !== true) return send(res, 400, { ok: false, message: DECLARE });
     const result = await evaluateFix(student, input);
     if (result.fatal) return send(res, 404, { ok: false, message: 'Company not found.' });
     if (action === 'check' || hasErrors(result.errors)) {
@@ -86,12 +93,16 @@ module.exports = async (req, res) => {
     // nothing changed: the student has checked the company and it is still open
     if (unchanged(result.company, result.clean, result.extras)) {
       const out = await db.confirmCompany({ ...who, position: result.company.position });
+      if (out.ok) await db.recordDeclaration({ ...who, positions: [result.company.position] });
       if (out.ok) return send(res, 200, { ok: true, unchanged: true, warnings: result.warnings });
       return send(res, 404, { ok: false, message: 'Company not found.' });
     }
 
     const outcome = await db.fixCompany({ ...who, position: result.company.position, ...result.clean, extras: result.extras || undefined });
-    if (outcome.ok) return send(res, 200, { ok: true, unchanged: !!outcome.unchanged, warnings: result.warnings });
+    if (outcome.ok) {
+      await db.recordDeclaration({ ...who, positions: [result.company.position] });
+      return send(res, 200, { ok: true, unchanged: !!outcome.unchanged, warnings: result.warnings });
+    }
     if (outcome.code === 'conflict') return send(res, 409, { ok: false, errors: conflictErrors(outcome.conflicts) });
     if (outcome.code === 'locked') return send(res, 409, { ok: false, message: LOCKED });
     if (outcome.code === 'identity') return send(res, 401, { error: 'The roll number and email do not match.' });

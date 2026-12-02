@@ -28,6 +28,7 @@
           <div class="term">
             <b>Domain-specific link or email</b>
             <p>The link of the <em>one specific job</em> you are targeting, or the HR email for it. A company website, home page or general careers page <em>may not be approved</em>.</p>
+            <p><strong>Emails:</strong> Give an email only if it is a public one (a careers, HR or jobs address listed on the company website). Do not give a personal email.</p>
           </div>
           <div class="term">
             <b>Fresher hiring link or email</b>
@@ -80,6 +81,13 @@
       <div id="companies"></div>
 
       <div class="hp" aria-hidden="true"><label>Leave empty <input type="text" id="hp" tabindex="-1" autocomplete="off"></label></div>
+      <div class="field full" style="margin-top:14px;padding:12px 14px;border:1px solid var(--line,#d9d2c0);border-radius:10px;background:#fffdf7">
+        <label style="display:flex;gap:10px;align-items:flex-start;font-weight:500;cursor:pointer">
+          <input type="checkbox" id="decl" style="margin-top:4px;flex:none">
+          <span>I declare that the links and emails I have given are working and publicly available, to the best of my knowledge. I have checked them myself, and I am responsible if they are not.</span>
+        </label>
+        <small style="display:block;margin-top:6px;color:var(--muted)">Give an email only if it is a public one (a careers, HR or jobs address listed on the company website). Do not give a personal email.</small>
+      </div>
     </form>
   </section>
 
@@ -227,7 +235,7 @@
         revenueAmount: inputs['crev' + i].value, revenueUnit: inputs['cunit' + i].value, revenueCurrency: inputs['ccur' + i].value,
       });
     }
-    return { name: inputs.name.value, roll: inputs.roll.value, email: inputs.email.value, companies: companies, hp: $('#hp').value };
+    return { name: inputs.name.value, roll: inputs.roll.value, email: inputs.email.value, companies: companies, declared: $('#decl').checked, hp: $('#hp').value };
   }
 
   function companyReady(i) {
@@ -255,8 +263,9 @@
     $('#progTxt').textContent = done + ' of ' + COUNT + ' companies complete' + (you ? '' : '  -  your details pending');
     $('#fill').style.width = ((done + (you ? 1 : 0)) / (COUNT + 1) * 100) + '%';
     var all = you && done === COUNT;
-    $('#submit').disabled = !all;
-    $('#why').textContent = all ? 'Ready to submit.' : anyWait ? 'Checking...' : anyBad ? 'Fix the red messages to continue.' : 'Fill in every required field to continue.';
+    var declared = $('#decl').checked;
+    $('#submit').disabled = !(all && declared);
+    $('#why').textContent = all && !declared ? 'Tick the declaration to submit.' : all ? 'Ready to submit.' : anyWait ? 'Checking...' : anyBad ? 'Fix the red messages to continue.' : 'Fill in every required field to continue.';
   }
 
   // ---- live checking ----
@@ -355,6 +364,7 @@
     });
 
     $('#form').addEventListener('submit', onSubmit);
+    $('#decl').addEventListener('change', refresh);
   }
 
   // ---- submit ----

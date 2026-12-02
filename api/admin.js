@@ -280,8 +280,8 @@ module.exports = async (req, res) => {
       const byRoll = new Map();
       for (const x of checks) { if (!byRoll.has(x.roll_key)) byRoll.set(x.roll_key, []); byRoll.get(x.roll_key).push(x); }
       const upd = book.addWorksheet('Company updates', { views: [{ state: 'frozen', ySplit: 1 }] });
-      upd.columns = [16, 26, 14, 12, 14, 14, 20, 22].map((width) => ({ width }));
-      const uh = upd.addRow(['RTU Roll No', 'Student', 'Checked (of 5)', 'Still open', 'Links updated', 'Replaced', 'Last check', 'Status']);
+      upd.columns = [16, 26, 12, 12, 14, 10, 10, 20, 22].map((width) => ({ width }));
+      const uh = upd.addRow(['RTU Roll No', 'Student', 'Checked', 'Still open', 'Links updated', 'Added', 'Expired', 'Last check', 'Status']);
       uh.eachCell((cell) => { cell.font = { bold: true, color: { argb: 'FFFFFFFF' } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A5F' } }; cell.border = border; });
       for (const s of students) {
         const mine = byRoll.get(s.roll_key) || [];
@@ -290,11 +290,11 @@ module.exports = async (req, res) => {
         const last = mine.map((x) => x.at).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
         const lastText = last ? new Date(last).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
         const status = checked >= s.companies.length ? 'All checked' : checked ? 'In progress' : 'Not started';
-        const row = upd.addRow([s.roll_no, defuse(s.name), checked, count('still_open'), count('links'), count('replaced'), lastText, status]);
+        const row = upd.addRow([s.roll_no, defuse(s.name), checked, count('still_open'), count('links'), count('added') + count('replaced'), count('expired') + count('replaced'), lastText, status]);
         row.eachCell({ includeEmpty: true }, (cell) => { cell.border = border; });
-        row.getCell(8).font = { bold: true, color: { argb: status === 'All checked' ? 'FF2F6B3F' : status === 'Not started' ? 'FFA63228' : 'FF7A5A14' } };
+        row.getCell(9).font = { bold: true, color: { argb: status === 'All checked' ? 'FF2F6B3F' : status === 'Not started' ? 'FFA63228' : 'FF7A5A14' } };
       }
-      upd.autoFilter = { from: 'A1', to: 'H1' };
+      upd.autoFilter = { from: 'A1', to: 'I1' };
 
       const buffer = await book.xlsx.writeBuffer();
       res.statusCode = 200;
