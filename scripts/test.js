@@ -181,11 +181,11 @@ const EMAIL = 'student@gmail.com';
     assert(r.companies[0].dlink, 'neither given -> flagged');
     assert(/fresher hiring link/.test(r.companies[0].dlink), 'message uses the new wording');
     r = await full(co('Zylker', 'zylker.com', { domainLink: 'hr@zylker.com', generalLink: '' }));
-    assert(!hasErrors(r), 'domain email only is fine');
+    assert(/Emails are not accepted/.test(r.companies[0].dlink || ''), 'an email is not accepted: ' + JSON.stringify(r.companies[0]));
     r = await full(co('Zylker', 'zylker.com', { domainLink: '', generalLink: 'zylker.com/careers/graduate-engineer-trainee' }));
     assert(!hasErrors(r), 'fresher link only is fine');
     assert.strictEqual(r.clean.companies[0].general_link, 'https://zylker.com/careers/graduate-engineer-trainee');
-    r = await full(co('Zylker', 'zylker.com', { domainLink: 'hr@zylker.com', generalLink: 'https://zylker.com/careers/graduate-engineer-trainee' }));
+    r = await full(co('Zylker', 'zylker.com', { domainLink: 'https://zylker.com/jobs/data-engineer-fresher-12', generalLink: 'https://zylker.com/careers/graduate-engineer-trainee' }));
     assert(!hasErrors(r), 'both is fine');
   });
   await t('General company needs the fresher link only', async () => {
@@ -251,16 +251,16 @@ const EMAIL = 'student@gmail.com';
     assert(!hasErrors(both) && /careers page/.test(both.warnings[0].dlink) && /careers page/.test(both.warnings[0].glink), JSON.stringify(both.warnings[0]));
     assert(/may not be approved/.test(both.warnings[0].glink));
   });
-  await t('a specific job link or an email gives no warning in the fresher field', async () => {
-    for (const good of ['https://zylker.com/careers/data-engineer-fresher', 'hr@zylker.com']) {
+  await t('a specific job link gives no warning in the fresher field, and an email is refused', async () => {
+    for (const good of ['https://zylker.com/careers/data-engineer-fresher']) {
       const r = await full(co('Zylker', 'zylker.com', { domain: 'Data Engineer', domainLink: '', generalLink: good }));
       assert(!hasErrors(r) && !r.warnings[0].glink, good + ': ' + JSON.stringify(r.warnings[0]));
     }
+    const bad = await full(co('Zylker', 'zylker.com', { domain: 'Data Engineer', domainLink: '', generalLink: 'hr@zylker.com' }));
+    assert(/Emails are not accepted/.test(bad.companies[0].glink || ''), JSON.stringify(bad.companies[0]));
   });
   await t('the fresher home-page warning does not mention careers pages', async () => {
     let r = await full(co('Zylker', 'zylker.com', { domain: '__general__', domainLink: '', generalLink: 'https://zylker.com/careers/freshers' }));
-    assert(!hasErrors(r), JSON.stringify(r.companies[0]));
-    r = await full(co('Zylker', 'zylker.com', { domain: 'Data Engineer', domainLink: 'hr@zylker.com', generalLink: 'https://zylker.com/careers/freshers' }));
     assert(!hasErrors(r), JSON.stringify(r.companies[0]));
     r = await full(co('Zylker', 'zylker.com', { domain: 'Data Engineer', domainLink: 'https://zylker.com/careers', generalLink: '' }));
     assert(!hasErrors(r) && /careers page/.test(r.warnings[0].dlink), 'a careers page as the domain-specific link is only a warning');
@@ -910,13 +910,13 @@ const EMAIL = 'student@gmail.com';
     book.getWorksheet('All companies A-Z').eachRow((r) => names.push(r.getCell(1).value));
     assert(names.includes('Quantiva Labs') && !names.includes('Sigmoid'), 'the export lists the current companies, not the expired one');
   });
-  await t('add: a free-mail address is refused, the limit is 10 companies in all, and a plain add expires nothing', async () => {
+  await t('add: emails are refused (links only), the limit is 10 companies in all, and a plain add expires nothing', async () => {
     const BASE = { domain: 'Data Engineer', ...DETAILS };
     let r = await call(fixApi, { body: { ...ASHA, action: 'save', declared: true, company: { position: 2, domain: 'Data Engineer', domainLink: 'someone.name@gmail.com' } } });
     assert.strictEqual(r.status, 400);
-    assert(/public company email/.test(r.json.errors.dlink), JSON.stringify(r.json));
+    assert(/Emails are not accepted/.test(r.json.errors.dlink), JSON.stringify(r.json));
     r = await call(fixApi, { body: { ...ASHA, action: 'add_check', company: { ...BASE, name: 'Extra Seven', website: 'extra-seven.com', domainLink: 'careers@extra-seven.com' } } });
-    assert.strictEqual(r.json.ok, true, 'a public company mailbox is fine: ' + JSON.stringify(r.json));
+    assert(/Emails are not accepted/.test(r.json.errors.dlink), 'a company mailbox is refused too: ' + JSON.stringify(r.json));
     let added = 0;
     for (const n of ['Zephyr', 'Borealis', 'Quartz', 'Nimbus']) {
       r = await call(fixApi, { body: { ...ASHA, action: 'add', declared: true, company: { ...BASE, name: n + ' Works', website: n.toLowerCase() + '-works.com', domainLink: 'https://' + n.toLowerCase() + '-works.com/jobs/data-engineer-fresher-3301' } } });

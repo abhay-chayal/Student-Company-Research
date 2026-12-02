@@ -67,9 +67,9 @@
     <div class="progress" id="progress"></div>
     <div id="cards"></div>
     <div id="addBox"></div>
-    <p class="lead"><strong>Still open:</strong> the links work and the company still takes applications. <strong>Update links:</strong> the job link expired or the job is filled; give the link of another open role at the same company, or an HR email. <strong>Expired, add another company:</strong> the company has no opening left; mark it expired and add another company with every detail. You can add up to 10 companies in all. Everything you save goes on the apply page at once.</p>
-    <p class="lead"><strong>Emails:</strong> Give an email only if it is a public one (a careers, HR or jobs address listed on the company website). Do not give a personal email.</p>
-    <p class="lead"><strong>Link of the specific job or HR email:</strong> the link of one job (not the home page, careers page or a search page), or an email. <strong>Fresher hiring link or email:</strong> the link of one specific job where freshers can apply, or an email. You can fill either one or both.</p>
+    <p class="lead"><strong>Still open:</strong> the links work and the company still takes applications. <strong>Update links:</strong> the job link expired or the job is filled; give the link of another open role at the same company (a link only, no emails). <strong>Expired, add another company:</strong> the company has no opening left; mark it expired and add another company with every detail. You can add up to 10 companies in all. Everything you save goes on the apply page at once.</p>
+    <p class="lead"><strong>Links only:</strong> emails are not accepted. Enter the link of one specific job.</p>
+    <p class="lead"><strong>Link of the specific job:</strong> the link of one job (not the home page, careers page or a search page). <strong>Fresher hiring link:</strong> the link of one specific job where freshers can apply. You can fill either one or both.</p>
   </section>
 </main>
 
@@ -196,9 +196,9 @@
       f.website = textField(grid, 'Company website (official)', '', false, 'e.g. infosys.com');
     }
     f.dom = domainPicker(grid, isNew ? '' : c.domain);
-    f.dl = textField(grid, 'Link of the specific job, or HR email', isNew ? '' : c.domain_link, true, 'Link of the specific job, or HR email');
-    f.gl = textField(grid, 'Fresher hiring link or email (optional if you filled the field above)', isNew ? '' : c.general_link, true, 'Link of a specific job, or HR email');
-    el('p', { className: 'hint', textContent: 'Give an email only if it is a public one (a careers, HR or jobs address listed on the company website). Do not give a personal email.' }, parent);
+    f.dl = textField(grid, 'Link of the specific job', isNew ? '' : c.domain_link, true, 'Link of the specific job');
+    f.gl = textField(grid, 'Fresher hiring link (optional if you filled the field above)', isNew ? '' : c.general_link, true, 'Link of a specific job');
+    el('p', { className: 'hint', textContent: 'Links only. Emails are not accepted.' }, parent);
     f.details = detailsBlock(parent, isNew ? {} : c);
     function sync() {
       f.dom.fOth.hidden = f.dom.sel.value !== '__other__';
@@ -229,7 +229,7 @@
   function declaration(parent) {
     var box = el('label', { style: 'display:flex;gap:10px;align-items:flex-start;margin:12px 0;padding:10px 12px;border:1px solid #d9d2c0;border-radius:10px;background:#fffdf7;cursor:pointer' }, parent);
     var cb = el('input', { type: 'checkbox', style: 'margin-top:4px;flex:none' }, box);
-    el('span', { textContent: 'I declare that the links and emails I have given are working and publicly available, to the best of my knowledge. I have checked them myself, and I am responsible if they are not.' }, box);
+    el('span', { textContent: 'I declare that the links I have given are working and publicly available, to the best of my knowledge. I have checked them myself, and I am responsible if they are not.' }, box);
     return cb;
   }
 
@@ -248,7 +248,7 @@
       if (link && /^https?:\/\//i.test(value)) el('a', { href: value, target: '_blank', rel: 'noopener noreferrer', textContent: value }, dd);
       else dd.textContent = value;
     }
-    row('Website', c.website); row('Domain', c.domain); row('Job link or HR email', c.domain_link, true); row('Fresher hiring link', c.general_link, true);
+    row('Website', c.website); row('Domain', c.domain); row('Job link', c.domain_link, true); row('Fresher hiring link', c.general_link, true);
     if (c.position > 5) row('Added', 'Added later by you');
     else if (c.links_updated_at) row('Links updated', when(c.links_updated_at));
 
@@ -286,7 +286,7 @@
   function updatePanel(panel, c, say) {
     var p = el('div', { className: 'panel' }, panel);
     el('h3', { textContent: 'Update the links' }, p);
-    el('p', { className: 'hint', textContent: 'Give the link of an open role at ' + c.name + ' (or an HR email). The new link goes on the apply page at once.' }, p);
+    el('p', { className: 'hint', textContent: 'Give the link of an open role at ' + c.name + ' The new link goes on the apply page at once.' }, p);
     var f = form(p, c, false);
     var decl = declaration(p);
     var actions = el('div', { className: 'actions' }, p);
