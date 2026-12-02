@@ -66,26 +66,39 @@ module.exports = async (req, res) => {
 
     // ---- the apply report of each CS, IT and AI & DS student ----
     if (action === 'reports') {
-      const [raw, reviews] = await Promise.all([db.applyRaw(), db.applyReportReviews()]);
-      const exists = new Set(raw.items.map((i) => i.company_id));
-      const byRoll = new Map();
-      const of = (k) => { if (!byRoll.has(k)) byRoll.set(k, { ids: new Set(), answers: new Map(), times: [] }); return byRoll.get(k); };
-      for (const c of raw.clicks) { if (!exists.has(c.company_id)) continue; const x = of(c.roll_key); x.ids.add(c.company_id); x.times.push(c.first_at); }
-      for (const r of raw.responses) { if (!exists.has(r.company_id)) continue; const x = of(r.roll_key); x.ids.add(r.company_id); x.answers.set(r.company_id, r.response); x.times.push(r.answered_at); }
+      const branches = BRANCHES.filter((b) => APPLY_BRANCHES.includes(b[0])).map(([code, label]) => ({ code, label }));
+      const [fast, reviews] = await Promise.all([db.applyReportSummary(), db.applyReportReviews()]);
       const reviewOf = new Map((reviews || []).map((r) => [r.roll_key, r]));
-      const students = raw.students.filter((s) => APPLY_BRANCHES.includes(branchOf(s.roll_no))).map((s) => {
-        const x = byRoll.get(s.roll_key) || { ids: new Set(), answers: new Map(), times: [] };
-        const n = (v) => [...x.answers.values()].filter((a) => a === v).length;
-        const last = x.times.filter(Boolean).sort((p, q) => Date.parse(p) - Date.parse(q)).pop() || '';
+      const row = (s, x) => {
         const rv = reviewOf.get(s.roll_key) || null;
+        const last = x.last || '';
         return {
-          roll_no: s.roll_no, branch: branchOf(s.roll_no), total: x.ids.size, applied: n('applied'), could_not: n('could_not'), not_interested: n('not_interested'),
-          opened_only: x.ids.size - x.answers.size, last_activity: last,
+          roll_no: s.roll_no, branch: branchOf(s.roll_no), total: x.total, applied: x.applied, could_not: x.could_not, not_interested: x.not_interested,
+          opened_only: x.total - x.applied - x.could_not - x.not_interested, last_activity: last,
           review: rv && { decision: rv.decision, note: rv.note, mentor_name: rv.mentor_name, decided_at: rv.decided_at },
           changed: !!(rv && last && Date.parse(last) > Date.parse(rv.decided_at)),
         };
-      }).sort((a, b) => natural(a.roll_no, b.roll_no));
-      return send(res, 200, { ready: reviews !== null, branches: BRANCHES.filter((b) => APPLY_BRANCHES.includes(b[0])).map(([code, label]) => ({ code, label })), students });
+      };
+      let students;
+      if (fast) {   // the database has already counted
+        students = fast.filter((s) => APPLY_BRANCHES.includes(branchOf(s.roll_no)))
+          .map((s) => row(s, { total: s.total, applied: s.applied, could_not: s.could_not, not_interested: s.not_interested, last: s.last_activity || '' }));
+      } else {      // the function is not in the database yet: count here
+        const raw = await db.applyRaw();
+        const exists = new Set(raw.items.map((i) => i.company_id));
+        const byRoll = new Map();
+        const of = (k) => { if (!byRoll.has(k)) byRoll.set(k, { ids: new Set(), answers: new Map(), times: [] }); return byRoll.get(k); };
+        for (const c of raw.clicks) { if (!exists.has(c.company_id)) continue; const x = of(c.roll_key); x.ids.add(c.company_id); x.times.push(c.first_at); }
+        for (const r of raw.responses) { if (!exists.has(r.company_id)) continue; const x = of(r.roll_key); x.ids.add(r.company_id); x.answers.set(r.company_id, r.response); x.times.push(r.answered_at); }
+        students = raw.students.filter((s) => APPLY_BRANCHES.includes(branchOf(s.roll_no))).map((s) => {
+          const x = byRoll.get(s.roll_key) || { ids: new Set(), answers: new Map(), times: [] };
+          const n = (v) => [...x.answers.values()].filter((a) => a === v).length;
+          return row(s, { total: x.ids.size, applied: n('applied'), could_not: n('could_not'), not_interested: n('not_interested'),
+            last: x.times.filter(Boolean).sort((p, q) => Date.parse(p) - Date.parse(q)).pop() || '' });
+        });
+      }
+      students.sort((a, b) => natural(a.roll_no, b.roll_no));
+      return send(res, 200, { ready: reviews !== null, branches, students });
     }
 
     if (action === 'report') {

@@ -836,3 +836,31 @@ revoke all on function confirm_company(text, text, integer) from public, anon, a
 grant execute on function confirm_company(text, text, integer) to service_role;
 revoke all on function replace_company(text, text, integer, jsonb) from public, anon, authenticated;
 grant execute on function replace_company(text, text, integer, jsonb) to service_role;
+
+-- ---- A fast list for the mentor's "Apply reports" ----
+-- One row per student with the counts already worked out, so the mentor page does not have to download every click and answer.
+-- total = companies the student opened or answered (only companies that are on the apply page); the three answers are counted from apply_responses.
+create or replace function apply_report_summary()
+returns table (roll_key text, roll_no text, total integer, applied integer, could_not integer, not_interested integer, last_activity timestamptz)
+language sql stable security definer set search_path = public as $$
+  with pub as (select distinct company_id from apply_items),
+  c as (select k.roll_key, k.company_id, k.first_at as t from apply_clicks k where k.company_id in (select company_id from pub)),
+  r as (select a.roll_key, a.company_id, a.response, a.answered_at as t from apply_responses a where a.company_id in (select company_id from pub)),
+  ids as (select c.roll_key, c.company_id from c union select r.roll_key, r.company_id from r),
+  act as (select x.roll_key, max(x.t) as t from (select c.roll_key, c.t from c union all select r.roll_key, r.t from r) x group by x.roll_key),
+  n as (
+    select i.roll_key,
+           count(*)::integer as total,
+           (count(*) filter (where r.response = 'applied'))::integer as applied,
+           (count(*) filter (where r.response = 'could_not'))::integer as could_not,
+           (count(*) filter (where r.response = 'not_interested'))::integer as not_interested
+    from ids i left join r on r.roll_key = i.roll_key and r.company_id = i.company_id
+    group by i.roll_key
+  )
+  select s.roll_key, s.roll_no, coalesce(n.total, 0), coalesce(n.applied, 0), coalesce(n.could_not, 0), coalesce(n.not_interested, 0), act.t
+  from students s left join n on n.roll_key = s.roll_key left join act on act.roll_key = s.roll_key;
+$$;
+revoke all on function apply_report_summary() from public, anon, authenticated;
+grant execute on function apply_report_summary() to service_role;
+
+notify pgrst, 'reload schema';

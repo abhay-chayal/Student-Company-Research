@@ -338,6 +338,29 @@ const five = (names, extra) => names.map((n) => company(n, null, extra));
       assert.deepStrictEqual(log, ['returned', 'approved']);
     });
 
+    await t('fast report list: the database counts every student the same as a direct count, and it is closed to anon', async () => {
+      const fast = (await q('select * from apply_report_summary()')).rows;
+      assert(fast.length > 0, 'one row per student');
+      const direct = (await q(`
+        with pub as (select distinct company_id from apply_items),
+        ids as (select roll_key, company_id from apply_clicks where company_id in (select company_id from pub)
+                union select roll_key, company_id from apply_responses where company_id in (select company_id from pub))
+        select i.roll_key, count(*)::int total,
+               count(*) filter (where r.response = 'applied')::int applied,
+               count(*) filter (where r.response = 'could_not')::int could_not,
+               count(*) filter (where r.response = 'not_interested')::int not_interested
+        from ids i left join apply_responses r on r.roll_key = i.roll_key and r.company_id = i.company_id group by i.roll_key`)).rows;
+      let withActivity = 0;
+      for (const d of direct) {
+        const f = fast.find((x) => x.roll_key === d.roll_key);
+        assert.deepStrictEqual([f.total, f.applied, f.could_not, f.not_interested], [d.total, d.applied, d.could_not, d.not_interested], d.roll_key);
+        assert(f.last_activity, 'last activity is set');
+        withActivity++;
+      }
+      assert(withActivity > 0, 'the test needs students with activity');
+      assert.strictEqual(fast.filter((x) => x.total === 0).every((x) => x.last_activity === null), true, 'students with no activity have none');
+    });
+
     await t('keeping current: same links = still open; replacing retires the old company, keeps every apply answer and needs every field', async () => {
       assert.strictEqual((await submit('23EARCS777', 'k7@x.com', ['Keep Alpha', 'Keep Bravo', 'Keep Charlie', 'Keep Delta', 'Keep Echo'])).ok, true);
       assert.strictEqual((await submit('23EARCS778', 'k8@x.com', ['Keep Foxtrot', 'Keep Golf', 'Keep Hotel', 'Keep India', 'Keep Juliet'])).ok, true);
@@ -401,7 +424,7 @@ const five = (names, extra) => names.map((n) => company(n, null, extra));
       await c.connect();
       try {
         for (const sql of ['select * from students', 'select * from companies', 'select * from reserved_companies', 'select * from company_history', 'select restore_company(1)', "select mentor_decide('X',1,'approved','','Dr')", 'select * from mentor_log', "select save_details('X','x@x.com',1,'{}'::jsonb)",
-          "select submit_entry('X','X','X','x@x.com','[]'::jsonb)", "select fix_company('X','x@x.com',1,'d','','')", "select apply_review('[]'::jsonb)", 'select * from apply_batches', 'select * from apply_responses', 'select * from apply_clicks', "select apply_publish('2030-02-01','CS',array['X'],'auto')", "select apply_publish_all('manual')", "select apply_record_click('X','x@x.com',1,'domain')", "select apply_save_response('X','x@x.com',1,'applied','','')", 'select * from apply_report_reviews', 'select * from apply_report_review_log', "select apply_report_decide('X','approved','','Dr','{}'::jsonb)", 'select * from company_checks', "select confirm_company('X','x@x.com',1)", "select replace_company('X','x@x.com',1,'{}'::jsonb)"]) {
+          "select submit_entry('X','X','X','x@x.com','[]'::jsonb)", "select fix_company('X','x@x.com',1,'d','','')", "select apply_review('[]'::jsonb)", 'select * from apply_batches', 'select * from apply_responses', 'select * from apply_clicks', "select apply_publish('2030-02-01','CS',array['X'],'auto')", "select apply_publish_all('manual')", "select apply_record_click('X','x@x.com',1,'domain')", "select apply_save_response('X','x@x.com',1,'applied','','')", 'select * from apply_report_reviews', 'select * from apply_report_review_log', "select apply_report_decide('X','approved','','Dr','{}'::jsonb)", 'select * from company_checks', 'select * from apply_report_summary()', "select confirm_company('X','x@x.com',1)", "select replace_company('X','x@x.com',1,'{}'::jsonb)"]) {
           await c.query('set role anon');
           await assert.rejects(c.query(sql), /permission denied/i, 'anon must not run: ' + sql);
           await c.query('reset role');
