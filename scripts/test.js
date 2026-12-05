@@ -931,6 +931,23 @@ const EMAIL = 'student@gmail.com';
     assert(/up to 10/.test(r.json.message));
     assert.strictEqual((await call(fixApi, { body: { ...ASHA, action: 'lookup' } })).json.total, 10);
   });
+  await t('admin link updates: every company of every student with its state, expired ones too, and a CSV', async () => {
+    assert.strictEqual((await call(admin, { method: 'GET', query: { action: 'updates' }, headers: { 'x-admin-password': 'wrong' } })).status, 401);
+    const r = await call(admin, { method: 'GET', query: { action: 'updates' }, headers: { 'x-admin-password': 'secret-test-pw' } });
+    assert.strictEqual(r.status, 200);
+    const me = r.json.students.find((s) => s.roll_no === '22ECEAD001');
+    const state = (n) => me.companies.find((c) => c.name === n).state;
+    assert.strictEqual(state('Sigmoid'), 'Expired');
+    assert.strictEqual(state('Quantiva Labs'), 'Added');
+    assert.strictEqual(me.expired, 1);
+    assert.strictEqual(me.live + me.expired, me.companies.length);
+    assert.strictEqual(me.status, me.checked === me.live ? 'All checked' : 'In progress');
+    assert(r.json.students.some((s) => s.status === 'Not started'), 'students who did nothing are listed too');
+    const csv = await call(admin, { method: 'GET', query: { action: 'updates_csv' }, headers: { 'x-admin-password': 'secret-test-pw' } });
+    assert.strictEqual(csv.status, 200);
+    const text = Buffer.from(csv.raw).toString('utf8');
+    assert(text.includes('Link status') && text.includes('Sigmoid') && text.includes('Expired'));
+  });
   await t('add: two students taking the same new company at once - only one wins', async () => {
     const mkStudent = async (roll, email, names) => {
       const r = await evaluate({ name: 'Claimant', roll, email, companies: five(names) }, { requireAll: true });

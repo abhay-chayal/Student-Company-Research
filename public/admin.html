@@ -74,6 +74,7 @@
       <button id="tabList" class="tab on" type="button">Submissions</button>
       <button id="tabDash" class="tab" type="button">Dashboard</button>
       <button id="tabApply" class="tab" type="button">Daily companies</button>
+      <button id="tabUpd" class="tab" type="button">Link updates</button>
     </div>
 
     <div id="dashView" class="dash" hidden>
@@ -126,6 +127,26 @@
       <h2 class="sub">Students, by number of applications</h2>
       <div class="scroll"><table style="min-width:0"><thead><tr><th>Roll no</th><th>Student</th><th>Branch</th><th>Opened</th><th>Applied</th><th>Could not apply</th><th>Not interested</th></tr></thead><tbody id="aStudents"></tbody></table></div>
       <p class="hint">Showing the top 40. The Excel file has every student.</p>
+    </div>
+
+    <div id="updView" class="dash" style="max-width:1000px" hidden>
+      <div class="tot">
+        <div class="stat"><b id="uAll">0</b>all checked</div>
+        <div class="stat"><b id="uSome">0</b>in progress</div>
+        <div class="stat"><b id="uNone">0</b>not started</div>
+        <div class="stat"><b id="uExpired">0</b>companies expired</div>
+        <button id="uReload" class="plain" type="button">Refresh</button>
+        <button id="uCsv" type="button">Download (CSV)</button>
+      </div>
+      <p class="hint">This shows what students recorded on the update page. The links are not opened or tested here. Click a student to see each company.</p>
+      <div class="row">
+        <select id="uBranch"><option value="">All branches</option></select>
+        <select id="uStatus"><option value="">Every status</option><option>All checked</option><option>In progress</option><option>Not started</option></select>
+        <input type="search" id="uFind" placeholder="Roll number or name">
+        <span id="uCount" class="hint"></span>
+        <span class="err" id="uMsg"></span>
+      </div>
+      <div class="scroll"><table style="min-width:0"><thead><tr><th>Roll no</th><th>Student</th><th>Branch</th><th>Checked</th><th>Link updated</th><th>Added</th><th>Expired</th><th>Last update</th><th>Status</th></tr></thead><tbody id="uRows"></tbody></table></div>
     </div>
 
     <div id="listView">
@@ -347,11 +368,58 @@
   }
 
   function showTab(name) {
-    var dash = name === 'dash', apply = name === 'apply';
-    $('#dashView').hidden = !dash; $('#applyView').hidden = !apply; $('#listView').hidden = dash || apply;
-    $('#tabDash').classList.toggle('on', dash); $('#tabApply').classList.toggle('on', apply); $('#tabList').classList.toggle('on', !dash && !apply);
+    var dash = name === 'dash', apply = name === 'apply', upd = name === 'upd';
+    $('#dashView').hidden = !dash; $('#applyView').hidden = !apply; $('#updView').hidden = !upd; $('#listView').hidden = dash || apply || upd;
+    $('#tabDash').classList.toggle('on', dash); $('#tabApply').classList.toggle('on', apply); $('#tabUpd').classList.toggle('on', upd); $('#tabList').classList.toggle('on', !dash && !apply && !upd);
     if (apply) loadApply();
+    if (upd) loadUpdates();
     try { sessionStorage.setItem('adminTab', name); } catch (e) { /* not available */ }
+  }
+
+  // ---- link updates: what each student has done with their job links ----
+  var uData = [], uOpen = {};
+  function uWhen(v) { return v ? new Date(v).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '-'; }
+  function loadUpdates() {
+    $('#uMsg').textContent = ''; $('#uCount').textContent = 'Loading...';
+    api('updates').then(function (r) { return r.json(); }).then(function (x) {
+      if (!x.students) { $('#uCount').textContent = ''; $('#uMsg').textContent = x.error || 'Could not load.'; return; }
+      uData = x.students;
+      var sel = $('#uBranch'), keep = sel.value, seen = {};
+      while (sel.options.length > 1) sel.remove(1);
+      uData.forEach(function (s) { seen[s.branch] = 1; });
+      Object.keys(seen).sort().forEach(function (b) { var o = document.createElement('option'); o.textContent = b; sel.appendChild(o); });
+      sel.value = seen[keep] ? keep : '';
+      drawUpdates();
+    }).catch(function () { $('#uCount').textContent = ''; $('#uMsg').textContent = 'Could not load. Try Refresh.'; });
+  }
+  function drawUpdates() {
+    var branch = $('#uBranch').value, status = $('#uStatus').value, q = $('#uFind').value.trim().toLowerCase();
+    var inBranch = uData.filter(function (s) { return !branch || s.branch === branch; });
+    var n = function (st) { return inBranch.filter(function (s) { return s.status === st; }).length; };
+    $('#uAll').textContent = n('All checked'); $('#uSome').textContent = n('In progress'); $('#uNone').textContent = n('Not started');
+    $('#uExpired').textContent = inBranch.reduce(function (t, s) { return t + s.expired; }, 0);
+    var rows = inBranch.filter(function (s) { return (!status || s.status === status) && (!q || (s.roll_no + ' ' + s.name).toLowerCase().indexOf(q) > -1); });
+    $('#uCount').textContent = rows.length + ' students' + (rows.length > 200 ? ', showing the first 200. Use the filters or the CSV.' : '');
+    var body = $('#uRows'); body.textContent = '';
+    rows.slice(0, 200).forEach(function (s) {
+      var tr = row(body, [s.roll_no, s.name, s.branch, s.checked + ' of ' + s.live, String(s.updated), String(s.added), String(s.expired), uWhen(s.last), s.status]);
+      tr.style.cursor = 'pointer';
+      tr.onclick = function () { uOpen[s.roll_no] = !uOpen[s.roll_no]; drawUpdates(); };
+      if (uOpen[s.roll_no]) detail(body, s);
+    });
+  }
+  function detail(body, s) {
+    var tr = document.createElement('tr'), cell = document.createElement('td');
+    cell.colSpan = 9; cell.style.background = '#f6f3ea'; tr.appendChild(cell); body.appendChild(tr);
+    var table = document.createElement('table'); table.style.minWidth = '0'; cell.appendChild(table);
+    var inner = document.createElement('tbody'); table.appendChild(inner);
+    row(inner, ['No', 'Company', 'Link status', 'Date', 'Link', 'Problem reports by students']).style.fontWeight = '600';
+    s.companies.forEach(function (c) {
+      var line = row(inner, [String(c.position), c.name, c.state, uWhen(c.at), '', c.reports ? c.reports + ' (' + c.report_reasons + ')' : '-']);
+      var td5 = line.children[4];
+      if (/^https?:\/\//i.test(c.link)) { var a = document.createElement('a'); a.href = c.link; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Open link'; td5.appendChild(a); }
+      else td5.textContent = c.link || '-';
+    });
   }
 
   // ---- daily companies ----
@@ -431,6 +499,10 @@
   $('#tabList').onclick = function () { showTab('list'); };
   $('#tabDash').onclick = function () { showTab('dash'); };
   $('#tabApply').onclick = function () { showTab('apply'); };
+  $('#tabUpd').onclick = function () { showTab('upd'); };
+  $('#uReload').onclick = loadUpdates;
+  $('#uCsv').onclick = function () { download('updates_csv', 'link-updates.csv'); };
+  $('#uBranch').onchange = drawUpdates; $('#uStatus').onchange = drawUpdates; $('#uFind').addEventListener('input', drawUpdates);
   $('#aReload').onclick = loadApply;
   $('#aXlsx').onclick = function () { download('apply_xlsx', 'apply-answers.xlsx'); };
   $('#aPublish').onclick = function () {

@@ -4,6 +4,7 @@ const { send, readBody, isAdmin } = require('../lib/http');
 const { publishAll } = require('../lib/applybatch');
 const { compute, REASONS, RESPONSES } = require('../lib/applystats');
 const { todayIST, BRANCH_LABEL } = require('../lib/rollout');
+const { buildUpdates } = require('../lib/updates');
 
 function editDistanceAtMostOne(a, b) {
   if (Math.abs(a.length - b.length) > 1) return false;
@@ -220,6 +221,20 @@ module.exports = async (req, res) => {
       const key = String(roll || '').toUpperCase().replace(/[\s\-_/.]/g, '');
       const removed = await db.deleteByRoll(key);
       return send(res, 200, { ok: removed });
+    }
+
+    if (action === 'updates') return send(res, 200, { students: buildUpdates(await db.updateData()) });
+
+    if (action === 'updates_csv') {
+      const rows = [['RTU Roll No', 'Student', 'Branch', 'Student status', 'Company no', 'Company', 'Domain', 'Link status', 'Date', 'Link', 'Problem reports by students', 'Reported as']];
+      const when = (v) => (v ? new Date(v).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
+      for (const s of buildUpdates(await db.updateData())) {
+        for (const c of s.companies) rows.push([s.roll_no, s.name, s.branch, s.status, c.position, c.name, c.domain, c.state, when(c.at), c.link, c.reports || '', c.report_reasons]);
+      }
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="link-updates.csv"');
+      return res.end('\ufeff' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n'));
     }
 
     if (action === 'csv') {
