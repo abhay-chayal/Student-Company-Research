@@ -43,6 +43,8 @@ module.exports = async (req, res) => {
         closes_at: process.env.FIX_CLOSE_AT || null,
         checked: student.companies.filter((c) => c.checked_at).length,
         total: student.total || student.companies.length, max: MAX_COMPANIES,
+        // older companies the student marked expired (or replaced): still shown to them, read only
+        expired: (student.expired || []).map((c) => ({ position: c.position, name: c.name, website: c.website, domain: c.domain || '', domain_link: c.domain_link || '', general_link: c.general_link || '', expired_at: c.retired_at })),
         companies: student.companies.map((c) => ({ ...c, editable: editableParts(c), details_complete: isComplete(c) })),
       });
     }

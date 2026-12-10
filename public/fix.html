@@ -67,6 +67,7 @@
     <div class="progress" id="progress"></div>
     <div id="cards"></div>
     <div id="addBox"></div>
+    <div id="oldBox"></div>
     <p class="lead"><strong>Still open:</strong> the links work and the company still takes applications. <strong>Update links:</strong> the job link expired or the job is filled; give the link of another open role at the same company (a link only, no emails). <strong>Expired, add another company:</strong> the company has no opening left; mark it expired and add another company with every detail. You can add up to 10 companies in all. Everything you save goes on the apply page at once.</p>
     <p class="lead"><strong>Links only:</strong> emails are not accepted. Enter the link of one specific job.</p>
     <p class="lead"><strong>Link of the specific job:</strong> the link of one job (not the home page, careers page or a search page). <strong>Fresher hiring link:</strong> the link of one specific job where freshers can apply. You can fill either one or both.</p>
@@ -108,6 +109,28 @@
     var box = $('#cards'); box.textContent = '';
     data.companies.forEach(function (c) { card(box, c); });
     drawAdd();
+    drawOld();
+  }
+  // older companies stay visible to the student, read only
+  function drawOld() {
+    var box = $('#oldBox'); box.textContent = '';
+    var old = DATA.expired || [];
+    if (!old.length) return;
+    el('h2', { textContent: 'Your older companies' }, box);
+    el('p', { className: 'lead', textContent: 'These are marked expired. They are kept in your record but are not shown on the apply page.' }, box);
+    old.forEach(function (c) {
+      var wrap = el('div', { className: 'card' }, box);
+      var h = el('h2', {}, wrap);
+      el('span', { className: 'num', textContent: c.position }, h);
+      h.appendChild(document.createTextNode(' ' + c.name));
+      el('span', { className: 'badge need', textContent: 'Expired ' + when(c.expired_at).replace(/, \d.*$/, '') }, h);
+      var dl = el('dl', { className: 'kv' }, wrap);
+      [['Website', c.website], ['Domain', c.domain], ['Job link', c.domain_link], ['Fresher hiring link', c.general_link]].forEach(function (x) {
+        el('dt', { textContent: x[0] }, dl); var dd = el('dd', {}, dl);
+        if (/^https?:\/\//i.test(x[1])) el('a', { href: x[1], target: '_blank', rel: 'noopener noreferrer', textContent: x[1] }, dd);
+        else dd.textContent = x[1] || '-';
+      });
+    });
   }
   // a company with no opening left can be marked expired while adding the next one; up to 10 in all
   function canAdd() { return (DATA.total || DATA.companies.length) < (DATA.max || 10); }
