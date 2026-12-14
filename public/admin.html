@@ -110,7 +110,16 @@
         <div class="stat"><b id="aActiveN">0</b>students active</div>
         <button id="aReload" class="plain" type="button">Refresh</button>
         <button id="aXlsx" type="button">Download answers (Excel)</button>
-        <button id="aPeriods" type="button">Applications report: up to / after 30 Nov</button>
+      </div>
+      <div class="card">
+        <h2>Student apply report (Excel)</h2>
+        <p class="hint">Each student's totals, as on their own "My report" page, with one sheet per branch. Leave a date empty for no limit. Both dates are included.</p>
+        <div class="row" style="margin-bottom:0;align-items:center">
+          <label>From <input type="date" id="rFrom"></label>
+          <label>To <input type="date" id="rTo"></label>
+          <button id="aPeriods" type="button">Download Excel</button>
+          <span class="err" id="rMsg"></span>
+        </div>
       </div>
       <div class="card">
         <h2>Publishing</h2>
@@ -487,11 +496,11 @@
   }
 
   function download(action, filename) {
-    api(action).then(function (r) { return r.blob(); }).then(function (blob) {
+    api(action).then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(function (blob) {
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob); a.download = filename;
       document.body.appendChild(a); a.click(); a.remove();
-    });
+    }).catch(function (e) { alert('Could not download the file (' + e.message + '). Please try again.'); });
   }
 
   $('#go').onclick = function () { password = $('#pw').value; $('#loginErr').textContent = ''; load(); };
@@ -506,7 +515,12 @@
   $('#uBranch').onchange = drawUpdates; $('#uStatus').onchange = drawUpdates; $('#uFind').addEventListener('input', drawUpdates);
   $('#aReload').onclick = loadApply;
   $('#aXlsx').onclick = function () { download('apply_xlsx', 'apply-answers.xlsx'); };
-  $('#aPeriods').onclick = function () { download('periods_xlsx', 'applications-30-november.xlsx'); };
+  $('#aPeriods').onclick = function () {
+    var from = $('#rFrom').value, to = $('#rTo').value;
+    $('#rMsg').textContent = from && to && from > to ? 'The "from" date is after the "to" date.' : '';
+    if ($('#rMsg').textContent) return;
+    download('periods_xlsx&from=' + from + '&to=' + to, 'apply-report-' + (from || 'start') + '-to-' + (to || 'today') + '.xlsx');
+  };
   $('#aPublish').onclick = function () {
     var btn = this;
     if (!confirm('Publish all companies now? Students will see every company at once. Clicking again publishes nothing new.')) return;

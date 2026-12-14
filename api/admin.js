@@ -5,7 +5,7 @@ const { publishAll } = require('../lib/applybatch');
 const { compute, REASONS, RESPONSES } = require('../lib/applystats');
 const { todayIST, BRANCH_LABEL } = require('../lib/rollout');
 const { buildUpdates } = require('../lib/updates');
-const { buildPeriods, periodWorkbook } = require('../lib/periodreport');
+const { dateRange, buildPeriods, periodWorkbook } = require('../lib/periodreport');
 
 function editDistanceAtMostOne(a, b) {
   if (Math.abs(a.length - b.length) > 1) return false;
@@ -184,10 +184,12 @@ module.exports = async (req, res) => {
     }
     if (action === 'apply_stats') return send(res, 200, compute(await db.applyRaw()));
     if (action === 'periods_xlsx') {
-      const buffer = await periodWorkbook(ExcelJS, buildPeriods(await db.periodData()), defuse).xlsx.writeBuffer();
+      const range = dateRange(req.query.from, req.query.to);
+      if (range.error) return send(res, 400, { error: range.error });
+      const buffer = await periodWorkbook(ExcelJS, await buildPeriods(await db.periodData(), range), range, defuse).xlsx.writeBuffer();
       res.statusCode = 200;
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      res.setHeader('Content-Disposition', 'attachment; filename="applications-30-november.xlsx"');
+      res.setHeader('Content-Disposition', 'attachment; filename="apply-report-' + (range.from || 'start') + '-to-' + (range.to || 'today') + '.xlsx"');
       return res.end(Buffer.from(buffer));
     }
 

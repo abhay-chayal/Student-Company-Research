@@ -951,22 +951,31 @@ const EMAIL = 'student@gmail.com';
     const text = Buffer.from(csv.raw).toString('utf8');
     assert(text.includes('Link status') && text.includes('Sigmoid') && text.includes('Expired'));
   });
-  await t('admin applications report: split at 30 November, dated by the first "applied", one row per application', async () => {
-    const { buildPeriods } = require('../lib/periodreport');
-    const [s] = buildPeriods({
+  await t('admin apply report: a chosen date range, the same totals as the student sees, one sheet per branch', async () => {
+    const { buildPeriods, dateRange } = require('../lib/periodreport');
+    const data = {
       students: [{ roll_key: '23EARAD001', roll_no: '23EARAD001', name: 'A' }, { roll_key: '23EAREC001', roll_no: '23EAREC001', name: 'other branch' }],
-      applied: [{ roll_key: '23EARAD001', company_id: 1, answered_at: '2026-12-05T10:00:00+00:00' }, { roll_key: '23EARAD001', company_id: 2, answered_at: '2026-11-30T18:29:00+00:00' }, { roll_key: '23EARAD001', company_id: 3, answered_at: '2026-11-30T18:30:00+00:00' }],
+      clicks: [1, 2, 3, 4].map((id) => ({ roll_key: '23EARAD001', company_id: id, first_at: id === 4 ? '2026-11-30T05:00:00+00:00' : '2026-11-01T05:00:00+00:00', last_at: '2026-11-30T05:00:00+00:00', clicks: 1 })),
+      responses: [[1, 'applied', '2026-12-05T10:00:00+00:00'], [2, 'applied', '2026-11-30T18:29:00+00:00'], [3, 'could_not', '2026-11-30T18:30:00+00:00']].map(([id, response, at]) => ({ roll_key: '23EARAD001', company_id: id, response, reason: response === 'could_not' ? 'job_closed' : '', answered_at: at })),
       log: [{ roll_key: '23EARAD001', company_id: 1, at: '2026-11-20T10:00:00+00:00' }],
-      companies: [{ id: 1, name: 'One' }, { id: 2, name: 'Two' }, { id: 3, name: 'Three' }],
-    });
-    assert.deepStrictEqual([s.before, s.after, s.total], [2, 1, 3], '11:59 pm on 30 Nov (IST) is the first part, midnight is the second; the first answer date counts');
-    assert.strictEqual((await call(admin, { method: 'GET', query: { action: 'periods_xlsx' }, headers: { 'x-admin-password': 'wrong' } })).status, 401);
-    const x = await call(admin, { method: 'GET', query: { action: 'periods_xlsx' }, headers: { 'x-admin-password': 'secret-test-pw' } });
+      companies: [1, 2, 3, 4].map((id) => ({ id, name: 'C' + id })),
+    };
+    const upto = await buildPeriods(data, dateRange('2026-11-01', '2026-11-30'));
+    assert.strictEqual(upto.length, 1, 'CS, IT and AI & DS only');
+    assert.deepStrictEqual([upto[0].applied, upto[0].could_not, upto[0].opened_only, upto[0].total], [2, 0, 1, 3], 'until midnight IST on 30 Nov; the first answer date counts');
+    const after = await buildPeriods(data, dateRange('2026-12-01', ''));
+    assert.deepStrictEqual([after[0].applied, after[0].could_not, after[0].total, after[0].reasons], [0, 1, 1, { job_closed: 1 }]);
+    assert(dateRange('2026-12-02', '2026-12-01').error && dateRange('12/01', '').error);
+    const get = (q, pw = 'secret-test-pw') => call(admin, { method: 'GET', query: { action: 'periods_xlsx', ...q }, headers: { 'x-admin-password': pw } });
+    assert.strictEqual((await get({}, 'wrong')).status, 401);
+    assert.strictEqual((await get({ from: '2026-12-02', to: '2026-12-01' })).status, 400);
+    const x = await get({ from: '2020-01-01', to: '2099-01-01' });
     assert.strictEqual(x.status, 200);
     const ExcelJS = require('exceljs');
     const book = new ExcelJS.Workbook();
     await book.xlsx.load(x.raw);
-    assert(book.getWorksheet('Summary').rowCount > 1 && book.getWorksheet('Companies'));
+    assert.strictEqual(book.worksheets.length, 3, 'one sheet per branch');
+    assert(book.worksheets.some((w) => w.rowCount > 3), 'students are listed');
   });
   await t('add: two students taking the same new company at once - only one wins', async () => {
     const mkStudent = async (roll, email, names) => {
