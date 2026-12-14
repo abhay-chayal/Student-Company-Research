@@ -146,7 +146,8 @@
         <div class="stat"><b id="uNone">0</b>not started</div>
         <div class="stat"><b id="uExpired">0</b>companies expired</div>
         <button id="uReload" class="plain" type="button">Refresh</button>
-        <button id="uCsv" type="button">Download (CSV)</button>
+        <button id="uXlsx" type="button">Download status (Excel)</button>
+        <button id="uCsv" class="plain" type="button">Every company (CSV)</button>
       </div>
       <p class="hint">This shows what students recorded on the update page. The links are not opened or tested here. Click a student to see each company.</p>
       <div class="row">
@@ -512,6 +513,7 @@
   $('#tabUpd').onclick = function () { showTab('upd'); };
   $('#uReload').onclick = loadUpdates;
   $('#uCsv').onclick = function () { download('updates_csv', 'link-updates.csv'); };
+  $('#uXlsx').onclick = function () { download('updates_xlsx', 'link-update-status.xlsx'); };
   $('#uBranch').onchange = drawUpdates; $('#uStatus').onchange = drawUpdates; $('#uFind').addEventListener('input', drawUpdates);
   $('#aReload').onclick = loadApply;
   $('#aXlsx').onclick = function () { download('apply_xlsx', 'apply-answers.xlsx'); };

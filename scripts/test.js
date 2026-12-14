@@ -950,6 +950,16 @@ const EMAIL = 'student@gmail.com';
     assert.strictEqual(csv.status, 200);
     const text = Buffer.from(csv.raw).toString('utf8');
     assert(text.includes('Link status') && text.includes('Sigmoid') && text.includes('Expired'));
+    const x = await call(admin, { method: 'GET', query: { action: 'updates_xlsx' }, headers: { 'x-admin-password': 'secret-test-pw' } });
+    assert.strictEqual(x.status, 200);
+    const ExcelJS = require('exceljs');
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(x.raw);
+    let row = null;
+    book.worksheets.forEach((ws) => ws.eachRow((line) => { if (line.getCell(2).value === '22ECEAD001') row = line; }));
+    const v = (n) => row.getCell(n).value;
+    assert.deepStrictEqual([v(5), v(6), v(7), v(11), v(12)], [me.live, me.checked, me.live - me.checked, me.expired, me.status === 'All checked' ? 'All checked' : 'Partly checked']);
+    assert.strictEqual(v(8) + v(9) + v(10), v(6), 'still working + updated + added = checked');
   });
   await t('admin apply report: a chosen date range, the same totals as the student sees, one sheet per branch', async () => {
     const { buildPeriods, dateRange } = require('../lib/periodreport');

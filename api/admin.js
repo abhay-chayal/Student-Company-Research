@@ -4,7 +4,7 @@ const { send, readBody, isAdmin } = require('../lib/http');
 const { publishAll } = require('../lib/applybatch');
 const { compute, REASONS, RESPONSES } = require('../lib/applystats');
 const { todayIST, BRANCH_LABEL } = require('../lib/rollout');
-const { buildUpdates } = require('../lib/updates');
+const { buildUpdates, updatesWorkbook } = require('../lib/updates');
 const { dateRange, buildPeriods, periodWorkbook } = require('../lib/periodreport');
 
 function editDistanceAtMostOne(a, b) {
@@ -235,6 +235,14 @@ module.exports = async (req, res) => {
     }
 
     if (action === 'updates') return send(res, 200, { students: buildUpdates(await db.updateData()) });
+
+    if (action === 'updates_xlsx') {
+      const buffer = await updatesWorkbook(ExcelJS, buildUpdates(await db.updateData()), defuse).xlsx.writeBuffer();
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', 'attachment; filename="link-update-status.xlsx"');
+      return res.end(Buffer.from(buffer));
+    }
 
     if (action === 'updates_csv') {
       const rows = [['RTU Roll No', 'Student', 'Branch', 'Student status', 'Company no', 'Company', 'Domain', 'Link status', 'Date', 'Link', 'Problem reports by students', 'Reported as']];
