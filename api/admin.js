@@ -5,6 +5,7 @@ const { publishAll } = require('../lib/applybatch');
 const { compute, REASONS, RESPONSES } = require('../lib/applystats');
 const { todayIST, BRANCH_LABEL } = require('../lib/rollout');
 const { buildUpdates } = require('../lib/updates');
+const { buildPeriods, periodWorkbook } = require('../lib/periodreport');
 
 function editDistanceAtMostOne(a, b) {
   if (Math.abs(a.length - b.length) > 1) return false;
@@ -182,6 +183,14 @@ module.exports = async (req, res) => {
       return send(res, out.code === 'missing' ? 404 : 409, { ok: false, message: out.code === 'has_responses' ? 'Students have already answered for this day, so it cannot be taken back.' : 'No batch for that date.' });
     }
     if (action === 'apply_stats') return send(res, 200, compute(await db.applyRaw()));
+    if (action === 'periods_xlsx') {
+      const buffer = await periodWorkbook(ExcelJS, buildPeriods(await db.periodData()), defuse).xlsx.writeBuffer();
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', 'attachment; filename="applications-30-november.xlsx"');
+      return res.end(Buffer.from(buffer));
+    }
+
     if (action === 'apply_xlsx') {
       const raw = await db.applyRaw();
       const stats = compute(raw);

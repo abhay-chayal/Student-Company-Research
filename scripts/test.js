@@ -951,6 +951,23 @@ const EMAIL = 'student@gmail.com';
     const text = Buffer.from(csv.raw).toString('utf8');
     assert(text.includes('Link status') && text.includes('Sigmoid') && text.includes('Expired'));
   });
+  await t('admin applications report: split at 30 November, dated by the first "applied", one row per application', async () => {
+    const { buildPeriods } = require('../lib/periodreport');
+    const [s] = buildPeriods({
+      students: [{ roll_key: '23EARAD001', roll_no: '23EARAD001', name: 'A' }, { roll_key: '23EAREC001', roll_no: '23EAREC001', name: 'other branch' }],
+      applied: [{ roll_key: '23EARAD001', company_id: 1, answered_at: '2026-12-05T10:00:00+00:00' }, { roll_key: '23EARAD001', company_id: 2, answered_at: '2026-11-30T18:29:00+00:00' }, { roll_key: '23EARAD001', company_id: 3, answered_at: '2026-11-30T18:30:00+00:00' }],
+      log: [{ roll_key: '23EARAD001', company_id: 1, at: '2026-11-20T10:00:00+00:00' }],
+      companies: [{ id: 1, name: 'One' }, { id: 2, name: 'Two' }, { id: 3, name: 'Three' }],
+    });
+    assert.deepStrictEqual([s.before, s.after, s.total], [2, 1, 3], '11:59 pm on 30 Nov (IST) is the first part, midnight is the second; the first answer date counts');
+    assert.strictEqual((await call(admin, { method: 'GET', query: { action: 'periods_xlsx' }, headers: { 'x-admin-password': 'wrong' } })).status, 401);
+    const x = await call(admin, { method: 'GET', query: { action: 'periods_xlsx' }, headers: { 'x-admin-password': 'secret-test-pw' } });
+    assert.strictEqual(x.status, 200);
+    const ExcelJS = require('exceljs');
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(x.raw);
+    assert(book.getWorksheet('Summary').rowCount > 1 && book.getWorksheet('Companies'));
+  });
   await t('add: two students taking the same new company at once - only one wins', async () => {
     const mkStudent = async (roll, email, names) => {
       const r = await evaluate({ name: 'Claimant', roll, email, companies: five(names) }, { requireAll: true });

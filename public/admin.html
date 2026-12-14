@@ -110,6 +110,7 @@
         <div class="stat"><b id="aActiveN">0</b>students active</div>
         <button id="aReload" class="plain" type="button">Refresh</button>
         <button id="aXlsx" type="button">Download answers (Excel)</button>
+        <button id="aPeriods" type="button">Applications report: up to / after 30 Nov</button>
       </div>
       <div class="card">
         <h2>Publishing</h2>
@@ -505,6 +506,7 @@
   $('#uBranch').onchange = drawUpdates; $('#uStatus').onchange = drawUpdates; $('#uFind').addEventListener('input', drawUpdates);
   $('#aReload').onclick = loadApply;
   $('#aXlsx').onclick = function () { download('apply_xlsx', 'apply-answers.xlsx'); };
+  $('#aPeriods').onclick = function () { download('periods_xlsx', 'applications-30-november.xlsx'); };
   $('#aPublish').onclick = function () {
     var btn = this;
     if (!confirm('Publish all companies now? Students will see every company at once. Clicking again publishes nothing new.')) return;
